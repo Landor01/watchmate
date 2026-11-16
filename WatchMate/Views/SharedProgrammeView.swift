@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SharedProgrammeView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let listID: String
     let showID: Int
@@ -9,9 +10,13 @@ struct SharedProgrammeView: View {
     @State private var localShow: Show?
     @State private var posterPath: String?
     @State private var resolvedIMDbURL: URL?
+    @State private var catalogueDetails: CatalogueDetails?
+    @State private var catalogueRegion: String?
     @State private var seasonPosters: [Int: String] = [:]
     @State private var loading = false
     @State private var working = false
+    @State private var removing = false
+    @State private var removeConfirmation = false
     @State private var presentedSheet: ProgrammeSheet?
     @State private var showingHistoryInfo = false
     @State private var message: String?
@@ -41,7 +46,13 @@ struct SharedProgrammeView: View {
         }
         ThemedList {
             if let programme, let progress {
-                SharedProgrammeSummary(title: programme.show.title, posterPath: posterPath, progress: progress, imdbURL: programme.show.ids.imdbURL ?? resolvedIMDbURL)
+                SharedProgrammeSummary(
+                    title: programme.show.title, posterPath: posterPath, progress: progress,
+                    providers: catalogueRegion == store.settings.region ? catalogueDetails?.providers
+                        : (localShow?.providerRegion == store.settings.region ? localShow?.providers : nil),
+                    overview: catalogueDetails?.overview ?? localShow?.overview ?? "",
+                    imdbURL: programme.show.ids.imdbURL ?? resolvedIMDbURL
+                )
                 if let localShow {
                     Section {
                         SharedShowReminderControls(show: localShow)
@@ -83,19 +94,25 @@ struct SharedProgrammeView: View {
                         }
                     }
                 }
+                Section {
+                    Button("Remove from Shared List", role: .destructive) { removeConfirmation = true }
+                        .disabled(store.settings.demoMode)
+                    Text("If this is its last shared list, the programme returns to My Shows. This list’s viewing history is kept in case you add it back. Everyone’s Trakt history is kept.")
+                        .font(.caption).foregroundStyle(Color.readableSecondary)
+                }
             } else {
                 Text("This programme is no longer shared.")
             }
         }
-        .disabled(working || store.busy)
+        .disabled(working || removing || store.busy)
         .navigationTitle(programme?.show.title ?? "Programme")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(working)
+        .navigationBarBackButtonHidden(working || removing)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if !store.settings.demoMode {
-                        Button("Sync my Trakt history", systemImage: "arrow.triangle.2.circlepath") {
+                        Button("Match my progress to shared progress", systemImage: "arrow.triangle.2.circlepath") {
                             if let programme { presentedSheet = .history(programme) }
                         }
                     }
@@ -108,11 +125,21 @@ struct SharedProgrammeView: View {
         .alert("Shared viewing history", isPresented: $showingHistoryInfo) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("When Shared shows update Trakt history is on in Settings, marking episodes watched or unwatched also updates your Trakt account and matching shared lists. When off, shared progress stays separate. Skips belong to this list. Sync my Trakt history replaces your personal progress with this list’s progress after you review and confirm the changes.")
+            Text("When Shared shows update Trakt history is on in Settings, marking episodes watched or unwatched also updates your Trakt account and matching shared lists. When off, shared progress stays separate. Skips belong to this list. Match my progress to shared progress replaces your personal progress with this list’s progress after you review and confirm the changes.")
         }
-        .accessibilityHidden(working)
+        .confirmationDialog("Remove programme for everyone?", isPresented: $removeConfirmation, titleVisibility: .visible) {
+            Button("Remove from Shared List", role: .destructive) { removeProgramme() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the programme from this list for everyone. If it is in no other shared lists, it returns to My Shows. This list’s viewing history is kept in case you add it back. Everyone’s Trakt history is kept.")
+        }
+        .accessibilityHidden(working || removing)
         .overlay {
-            if working {
+            if removing {
+                ProgressView("Removing programme…")
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            } else if working {
                 SeasonUpdateOverlay(title: "Updating shared progress…", total: total)
             }
         }
@@ -128,10 +155,14 @@ struct SharedProgrammeView: View {
         .task(id: programme?.show.id) {
             await resolveIMDbURL()
         }
+        .task(id: store.settings.region) {
+            await loadCatalogueDetails()
+        }
         .refreshable {
-            guard !working else { return }
+            guard !working, !removing else { return }
             await store.refreshSharedShows()
             await loadEpisodes(forceRefresh: true)
+            await loadCatalogueDetails()
         }
         .sheet(item: $presentedSheet) { sheet in
             switch sheet {
@@ -139,6 +170,22 @@ struct SharedProgrammeView: View {
                 SharedProgrammeNotesEditor(programme: programme, list: list)
             case .history(let programme):
                 NavigationStack { SharedHistoryImportView(programme: programme) }
+            }
+        }
+    }
+
+    private func removeProgramme() {
+        guard let list, let programme, !working, !removing, !store.busy, !store.settings.demoMode else { return }
+        removing = true
+        store.busy = true
+        message = nil
+        Task {
+            defer { removing = false; store.busy = false }
+            do {
+                try await store.sharedShows.remove(programme, from: list)
+                dismiss()
+            } catch {
+                message = error.localizedDescription
             }
         }
     }
@@ -162,6 +209,17 @@ struct SharedProgrammeView: View {
         if let show = try? await TraktService(auth: store.auth).show(showID: showID),
            !Task.isCancelled, show.id == showID {
             resolvedIMDbURL = show.ids.imdbURL
+        }
+    }
+
+    private func loadCatalogueDetails() async {
+        guard !PreviewEnvironment.isRunning, !store.settings.demoMode,
+              let tmdbID = programme?.show.ids.tmdb, store.catalogue.configured else { return }
+        let region = store.settings.region
+        if let details = try? await store.catalogue.details(tmdbID: tmdbID, region: region),
+           !Task.isCancelled, store.settings.region == region {
+            catalogueDetails = details
+            catalogueRegion = region
         }
     }
 
@@ -261,6 +319,8 @@ private struct SharedProgrammeSummary: View {
     let title: String
     let posterPath: String?
     let progress: SharedProgrammeProgress
+    let providers: [Provider]?
+    let overview: String
     var imdbURL: URL? = nil
     @State private var showingTimeInfo = false
 
@@ -278,6 +338,9 @@ private struct SharedProgrammeSummary: View {
                           systemImage: "clock")
                     Label("Left to watch: \(duration(progress.remainingMinutes, unknown: progress.unknownRemainingRuntimes))",
                           systemImage: "hourglass")
+                    if let providers {
+                        ProviderNamesView(providers: providers).font(.caption)
+                    }
                 }
                 .font(.subheadline)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -291,6 +354,11 @@ private struct SharedProgrammeSummary: View {
                 .accessibilityLabel("About viewing time totals")
             }
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
+            .listRowSeparator(.visible, edges: .bottom)
+            if !overview.isEmpty {
+                Text(overview).font(.subheadline)
+            }
             if let imdbURL {
                 Link(destination: imdbURL) {
                     Label("View show on IMDb", systemImage: "arrow.up.right.square")
@@ -564,6 +632,35 @@ private struct SharedEpisodeArtwork: View {
     }
 }
 
+private struct SharedEpisodeStreamingSection: View {
+    @Environment(AppStore.self) private var store
+    let showID: Int
+    let tmdbID: Int?
+    @State private var localShow: Show?
+    @State private var providers: [Provider]?
+    @State private var providerRegion: String?
+
+    var body: some View {
+        EpisodeStreamingSection(
+            show: localShow,
+            providers: providerRegion == store.settings.region ? providers : nil
+        )
+        .task(id: "\(showID):\(tmdbID ?? 0):\(store.settings.region)") {
+            localShow = try? store.show(id: showID)
+            providers = nil
+            providerRegion = nil
+            guard !PreviewEnvironment.isRunning, !store.settings.demoMode,
+                  let tmdbID, store.catalogue.configured else { return }
+            let region = store.settings.region
+            if let details = try? await store.catalogue.details(tmdbID: tmdbID, region: region),
+               !Task.isCancelled, store.settings.region == region {
+                providers = details.providers
+                providerRegion = region
+            }
+        }
+    }
+}
+
 struct SharedEpisodeDetails: View {
     @Environment(AppStore.self) private var store
     let listID: String
@@ -587,7 +684,7 @@ struct SharedEpisodeDetails: View {
         ) {
             SharedEpisodeArtwork(tmdbID: tmdbID, episode: episode, posterPath: posterPath, width: 120)
         } streaming: {
-            EmptyView()
+            SharedEpisodeStreamingSection(showID: showID, tmdbID: tmdbID)
         } watching: {
             EpisodeWatchSection(
                 watchedAt: row.watchedAt, isSkipped: row.skipped,
@@ -610,7 +707,7 @@ struct SharedEpisodeDetails: View {
 
 #Preview("Shared summary") {
     PreviewHost { data in
-        List { SharedProgrammeSummary(title: data.show.title, posterPath: data.show.posterPath, progress: data.sharedProgress, imdbURL: URL(string: "https://www.imdb.com/title/tt11280740/")) }
+        List { SharedProgrammeSummary(title: data.show.title, posterPath: data.show.posterPath, progress: data.sharedProgress, providers: data.show.providers, overview: data.show.overview, imdbURL: URL(string: "https://www.imdb.com/title/tt11280740/")) }
     }
 }
 

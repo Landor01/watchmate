@@ -214,7 +214,7 @@ struct MyShowsView: View {
                     Task { await store.hide(show) }
                 }
             } message: { show in
-                Text("Remove \(show.title) from WatchMate? Your Trakt history and watchlist will be kept. You can add it again using +.")
+                Text("Remove \(show.title) from My Shows? If it is in no shared lists, its local data is deleted. Shared history is kept until every participant removes their final copy. Your Trakt history and watchlist are kept.")
             }
     }
 

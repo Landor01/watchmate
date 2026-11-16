@@ -10,6 +10,7 @@
 		162F4FF742B833CF527DFE05 /* EpisodeRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84FB02352EF4F8E2D71114EF /* EpisodeRulesTests.swift */; };
 		64D6E73FCD49866D06D2482D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0EE1E90C5C4AEA2FF8D2A125 /* PrivacyInfo.xcprivacy */; };
 		67860262FAAC8F40D30B9064 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A7AE616FDA1B489B228DC162 /* Assets.xcassets */; };
+		C31A9B2530AB1C0600C972ED /* EpisodeDetailComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C31A9B2430AB1C0600C972ED /* EpisodeDetailComponents.swift */; };
 		C32493083086024D00C1848C /* ProviderNamesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C32493073086024D00C1848C /* ProviderNamesView.swift */; };
 		C324930A3086049B00C1848C /* SharedShows.swift in Sources */ = {isa = PBXBuildFile; fileRef = C32493093086049B00C1848C /* SharedShows.swift */; };
 		C324930C308604C400C1848C /* SharedHistoryImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C324930B308604C400C1848C /* SharedHistoryImport.swift */; };
@@ -112,6 +113,7 @@
 		84FB02352EF4F8E2D71114EF /* EpisodeRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpisodeRulesTests.swift; sourceTree = "<group>"; };
 		87B8B7D2C35ADA798366B316 /* WatchMateApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchMateApp.swift; sourceTree = "<group>"; };
 		A7AE616FDA1B489B228DC162 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C31A9B2430AB1C0600C972ED /* EpisodeDetailComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpisodeDetailComponents.swift; sourceTree = "<group>"; };
 		C32493073086024D00C1848C /* ProviderNamesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderNamesView.swift; sourceTree = "<group>"; };
 		C32493093086049B00C1848C /* SharedShows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedShows.swift; sourceTree = "<group>"; };
 		C324930B308604C400C1848C /* SharedHistoryImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedHistoryImport.swift; sourceTree = "<group>"; };
@@ -330,6 +332,7 @@
 				C324930F3086054800C1848C /* SharedShowsView.swift */,
 				C32493133086094300C1848C /* SharedListPhotoSection.swift */,
 				C324931730860C2600C1848C /* SharedProgrammeView.swift */,
+				C31A9B2430AB1C0600C972ED /* EpisodeDetailComponents.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -530,6 +533,7 @@
 				C32493223088D82700C1848C /* DemoLibrary.swift in Sources */,
 				C34073EC307A217200957700 /* Keychain.swift in Sources */,
 				C34073ED307A217200957700 /* TraktService.swift in Sources */,
+				C31A9B2530AB1C0600C972ED /* EpisodeDetailComponents.swift in Sources */,
 				C39EB3B73081F185005923E9 /* WidgetShared.swift in Sources */,
 				C39EB388307FB83C005923E9 /* ProfilePhotoSection.swift in Sources */,
 				C324930E308604C400C1848C /* SharedInvitations.swift in Sources */,
@@ -632,7 +636,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = net.andrewroland.WatchMate;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -758,7 +762,7 @@
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = net.andrewroland.WatchMate.WatchMateWidget;
@@ -815,7 +819,7 @@
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = net.andrewroland.WatchMate.WatchMateWidget;
@@ -903,7 +907,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = net.andrewroland.WatchMate;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;

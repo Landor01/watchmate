@@ -130,6 +130,57 @@ struct RefreshPolicyTests {
         return show
     }
 
+    @Test func finalLocalRemovalDeletesEpisodesWithoutTraktWrites() async throws {
+        try await withStore { store, container, service in
+            let show = try addShow(7, to: container, date: Date())
+            show.notes = "Remove this note"
+            let other = try addShow(8, to: container, date: Date())
+            try store.removeLocalShowData(show)
+            #expect(try store.show(id: 7) == nil)
+            #expect(try container.mainContext.fetch(FetchDescriptor<Episode>()).allSatisfy { $0.show?.traktID == 8 })
+            #expect(try store.show(id: 8)?.traktID == other.traktID)
+            #expect(service.historyReads == 0)
+            #expect(service.watchlistReads == 0)
+        }
+    }
+
+    @Test func sharedOnlyShowReturnsAfterLastRemovalAndReceiptsPreventResurrection() async throws {
+        try await withStore { store, container, service in
+            let account = "removal-test-" + UUID().uuidString
+            store.settings.traktAccountID = account
+            defer { UserDefaults.standard.removeObject(forKey: "sharedRemovalReceipts:" + account) }
+            let programme = SharedProgramme(show: RemoteShow(title: "Shared only", year: nil,
+                ids: IDs(trakt: 71, tmdb: nil)), addedBy: "other", episodes: [],
+                removalID: "first-removal")
+            let otherList = HouseholdList(zoneID: .init(zoneName: "other", ownerName: "owner"),
+                                         name: "Other", shared: true, programmes: [programme])
+            store.sharedShows.preparePreview(lists: [otherList])
+            try store.restoreRemovedSharedProgrammes([programme])
+            #expect(try store.show(id: 71) == nil)
+
+            store.sharedShows.preparePreview(lists: [])
+            store.settings.hiddenShowIDs.insert(71)
+            try store.restoreRemovedSharedProgrammes([programme])
+            let returned = try #require(try store.show(id: 71))
+            #expect(returned.isFollowing)
+            #expect(!store.settings.hiddenShowIDs.contains(71))
+            #expect(service.historyReads == 0)
+            #expect(service.watchlistReads == 0)
+
+            returned.isFollowing = false
+            store.settings.hiddenShowIDs.insert(71)
+            try store.restoreRemovedSharedProgrammes([programme])
+            #expect(!returned.isFollowing)
+            #expect(store.settings.hiddenShowIDs.contains(71))
+
+            var removedAgain = programme
+            removedAgain.removalID = "second-removal"
+            try store.restoreRemovedSharedProgrammes([removedAgain])
+            #expect(returned.isFollowing)
+            #expect(!store.settings.hiddenShowIDs.contains(71))
+        }
+    }
+
     @Test func cachedLaunchChecksProgressWithoutImportingCatalogueOrBlockingUI() async throws {
         try await withStore { store, container, service in
             let now = Date()

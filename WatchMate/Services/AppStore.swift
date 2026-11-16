@@ -68,6 +68,15 @@ final class AppStore {
             self.upNext = nil
             self.queueUpNextSnapshot(force: true)
         }
+        sharedShows.retainedShowIDs = { [weak self] in
+            guard let self else { return [] }
+            return Set(try self.allShows().filter {
+                $0.isFollowing && !self.settings.hiddenShowIDs.contains($0.traktID)
+            }.map(\.traktID))
+        }
+        sharedShows.onRemovedProgrammes = { [weak self] programmes in
+            try self?.restoreRemovedSharedProgrammes(programmes)
+        }
         sharedShows.onProgressChanged = { [weak self] in self?.queueUpNextSnapshot() }
         sharedShows.onMembershipChanged = { [weak self] in self?.publishWidgetSnapshot() }
         settings.onPreferencesChanged = { [weak self] in
@@ -806,6 +815,7 @@ final class AppStore {
         guard !busy else { return }
         busy = true
         do {
+            try await sharedShows.retainHistory(for: [source.id])
             try await viewing.follow(source)
             settings.hiddenShowIDs.remove(source.id)
             if let show = try show(id: source.id) { show.isFollowing = true }
@@ -814,12 +824,50 @@ final class AppStore {
         } catch { errorMessage = error.localizedDescription }
         busy = false; await refresh(showIDs: [source.id])
     }
+    /// Called only for confirmed removals after checking all current shared memberships.
+    /// Receipts prevent a later refresh from undoing an explicit removal from My Shows.
+    func restoreRemovedSharedProgrammes(_ programmes: [SharedProgramme]) throws {
+        guard let account = settings.traktAccountID, !settings.demoMode else { return }
+        let key = "sharedRemovalReceipts:" + account
+        var receipts = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        var changed = false
+        for programme in programmes where !sharedShows.showIDs.contains(programme.id) {
+            let receipt = programme.removalID ?? programme.revision
+            guard !receipts.contains(receipt),
+                  cloudDecode(Bool.self, key: "sharedReturn:" + receipt) != true else { continue }
+            if let show = try show(id: programme.id) {
+                show.isFollowing = true
+            } else {
+                context.insert(Show(traktID: programme.id, tmdbID: programme.show.ids.tmdb,
+                                    title: programme.show.title, imdbID: programme.show.ids.imdb))
+            }
+            settings.hiddenShowIDs.remove(programme.id)
+            try context.save()
+            // Persist the library before acknowledging the removal, so a failed save retries.
+            queueCloudChanges()
+            try cloud.captureValue(JSONEncoder().encode(true), for: "sharedReturn:" + receipt)
+            receipts.insert(receipt)
+            changed = true
+        }
+        UserDefaults.standard.set(Array(receipts), forKey: key)
+        if changed {
+            publishWidgetSnapshot()
+            queueUpNextSnapshot(force: true)
+            scheduleCloudSync()
+            Task { [weak self] in
+                guard let self, self.settings.traktAccountID == account else { return }
+                await self.reschedule()
+            }
+        }
+    }
+
     func returnToMyShows(_ programme: SharedProgramme, from list: HouseholdList) async throws {
         guard !busy else { throw APIError.message("Please wait for the current update to finish.") }
         busy = true
         defer { busy = false }
         let account = settings.traktAccountID
         // Establish the personal entry before removing the shared copy.
+        try await sharedShows.retainHistory(for: [programme.id])
         try await viewing.follow(programme.show)
         guard settings.traktAccountID == account else { throw CancellationError() }
         if let show = try show(id: programme.id) {
@@ -835,10 +883,52 @@ final class AppStore {
         await reschedule()
     }
 
-    func hide(_ show: Show) async {
-        guard !busy else { return }
-        show.isFollowing = false; settings.hiddenShowIDs.insert(show.traktID)
-        do { try context.save(); await reschedule() } catch { errorMessage = error.localizedDescription }
+    @discardableResult
+    func hide(_ show: Show) async -> Bool {
+        guard !busy else { return false }
+        busy = true
+        defer { busy = false }
+        let account = settings.traktAccountID
+        let id = show.traktID
+        do {
+            let removeData: Bool
+            if settings.demoMode {
+                removeData = !sharedShows.showIDs.contains(id)
+            } else {
+                removeData = try await sharedShows.discardRetainedHistory(id)
+            }
+            guard settings.traktAccountID == account else { throw CancellationError() }
+            show.isFollowing = false
+            settings.hiddenShowIDs.insert(id)
+            sharedShows.showInMyShows(id, visible: false)
+            if removeData {
+                try await EpisodeCatalogueCache.remove(id)
+                guard settings.traktAccountID == account else { throw CancellationError() }
+                try removeLocalShowData(show)
+            } else {
+                try context.save()
+            }
+            await reschedule()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func removeLocalShowData(_ show: Show) throws {
+        let id = show.traktID
+        try cloud.clearShowPreferences(id)
+        if let account = settings.traktAccountID {
+            var pending = try pendingSharedProgress(accountID: account)
+            pending = pending.filter { $0.value.showID != id }
+            try savePendingSharedProgress(pending, accountID: account)
+        }
+        context.delete(show) // Episodes use a cascade relationship.
+        try context.save()
+        catalogueAttempts.removeValue(forKey: id)
+        UpNextSnapshotCache.remove(scope: widgetAccountScope)
+        upNext = nil
     }
     func loadProviders() async {
         do { providerOptions = try await catalogue.providers(region: settings.region) }
@@ -958,6 +1048,13 @@ final class AppStore {
         if let providers = cloudDecode([Int].self, key: "providers") { settings.selectedProviders = Set(providers) }
         var shows = Dictionary(uniqueKeysWithValues: try allShows().map { ($0.traktID, $0) })
         for (key, data) in cloud.values where key.hasPrefix("show:") {
+            if data.isEmpty {
+                if let id = Int(key.dropFirst("show:".count)),
+                   !sharedShows.showIDs.contains(id), let show = shows.removeValue(forKey: id) {
+                    context.delete(show)
+                }
+                continue
+            }
             let source = try JSONDecoder().decode(RemoteShow.self, from: data)
             if shows[source.id] == nil {
                 let show = Show(traktID: source.id, tmdbID: source.ids.tmdb, title: source.title, imdbID: source.ids.imdb)

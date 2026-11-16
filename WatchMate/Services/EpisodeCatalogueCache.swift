@@ -25,6 +25,19 @@ actor EpisodeCatalogueCache {
         await shared.readSnapshot(showID)
     }
 
+    static func remove(_ showID: Int) async throws {
+        try await shared.removeSnapshot(showID)
+    }
+
+    func removeSnapshot(_ showID: Int) throws {
+        snapshots.removeValue(forKey: showID)
+        recentlyUsed.removeAll { $0 == showID }
+        let file = url(showID)
+        if FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+
     static func releaseMemory() async { await shared.removeAllFromMemory() }
 
     func removeAllFromMemory() {

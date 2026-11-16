@@ -39,6 +39,15 @@ struct CloudSyncJournal: Codable {
         pending.insert(key)
     }
 
+    mutating func clearShowPreferences(_ showID: Int) throws {
+        let exactKeys = Set(["show:", "notes:", "reminders:", "reminderTime:"].map { $0 + String(showID) })
+        for key in Set(values.keys).union(exactKeys)
+            where exactKeys.contains(key) || key.hasPrefix("skip:\(showID):") {
+            captureValue(Data(), for: key)
+        }
+        captureValue(try JSONEncoder().encode(false), for: "following:\(showID)")
+    }
+
     mutating func merge(_ key: String, value: CloudValue) {
         if let local = values[key], local.modifiedAt != .distantPast, local.isNewer(than: value) { return }
         values[key] = value
@@ -108,6 +117,14 @@ final class CloudSync {
     func captureValue(_ data: Data, for key: String) throws {
         guard accountID != nil, journal.baseline[key] != data else { return }
         journal.captureValue(data, for: key)
+        try persist()
+    }
+
+    /// Empty values are deletion markers, so an older device cannot restore removed
+    /// notes, skips or catalogue details from the private preference journal.
+    func clearShowPreferences(_ showID: Int) throws {
+        guard accountID != nil else { return }
+        try journal.clearShowPreferences(showID)
         try persist()
     }
 

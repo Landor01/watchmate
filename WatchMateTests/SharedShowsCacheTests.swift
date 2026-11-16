@@ -53,8 +53,44 @@ struct SharedShowsCacheTests {
         #expect(try cache.list()?.programmes.first?.episodes.map(\.id) == [20])
         programme["removed"] = 1 as CKRecordValue
         try cache.apply(records: [programme], deleted: [], token: nil)
-        #expect(cache.recordData["new-event"] == nil)
+        #expect(cache.recordData["new-event"] != nil)
         #expect(try cache.list()?.programmes.isEmpty == true)
+        #expect(try cache.list(removed: true)?.programmes.first?.episodes.map(\.id) == [20])
+        cache = try JSONDecoder().decode(SharedZoneCache.self, from: JSONEncoder().encode(cache))
+        programme["removed"] = 0 as CKRecordValue
+        try cache.apply(records: [programme], deleted: [], token: nil)
+        #expect(try cache.list()?.programmes.first?.episodes.map(\.id) == [20])
+    }
+
+    @Test func removalRetainsUnwatchesSkipsNotesAndRecoversLegacyDiscardedEvents() throws {
+        var cache = zone()
+        let record = try show(cache)
+        var programme = try JSONDecoder().decode(SharedProgramme.self, from: #require(record["payload"] as? Data))
+        programme = SharedProgramme(show: programme.show, addedBy: programme.addedBy,
+            episodes: [SharedEpisode(id: 10, season: 1, number: 1, watchedAt: .distantPast)],
+            notes: "Friday night", revision: programme.revision, removalID: "removal")
+        record["payload"] = try JSONEncoder().encode(programme) as CKRecordValue
+        record["removed"] = 1 as CKRecordValue
+        let event = CKRecord(recordType: "HouseholdEpisode", recordID: .init(recordName: "event", zoneID: cache.zoneID))
+        event["showID"] = 1 as CKRecordValue
+        event["episodeID"] = 10 as CKRecordValue
+        event["revision"] = programme.revision as CKRecordValue
+        event["skipped"] = 1 as CKRecordValue
+        cache.obsoleteEpisodeRevisions = [programme.revision]
+        try cache.apply(records: [event, record, header(cache)], deleted: [], token: nil)
+        let removed = try #require(try cache.list(removed: true)?.programmes.first)
+        #expect(removed.episodes.isEmpty)
+        #expect(removed.skippedEpisodeIDs == [10])
+        #expect(removed.notes == "Friday night")
+        #expect(removed.removalID == "removal")
+        #expect(cache.obsoleteEpisodeRevisions == nil)
+        cache = try JSONDecoder().decode(SharedZoneCache.self, from: JSONEncoder().encode(cache))
+        record["removed"] = 0 as CKRecordValue
+        try cache.apply(records: [record], deleted: [], token: nil)
+        let restored = try #require(try cache.list()?.programmes.first)
+        #expect(restored.episodes.isEmpty)
+        #expect(restored.skippedEpisodeIDs == [10])
+        #expect(restored.notes == "Friday night")
     }
 
     @Test @MainActor func confirmedAddAppearsWithoutAnInitializedCache() throws {
@@ -180,6 +216,32 @@ struct SharedShowsCacheTests {
         try cache.apply(records: [], deleted: [], token: nil)
         #expect(cache.recordData == previous)
         #expect(try cache.list()?.programmes.count == 1)
+    }
+
+    @Test func retainedHistoryRequiresEveryKnownParticipantToReleaseTheirCopy() {
+        #expect(!SharedHistoryRetention.canDiscard(discardedBy: ["owner"], participants: ["owner", "guest"]))
+        #expect(SharedHistoryRetention.canDiscard(discardedBy: ["owner", "guest"], participants: ["owner", "guest"]))
+        #expect(SharedHistoryRetention.canDiscard(discardedBy: ["owner"], participants: ["owner"]))
+        #expect(!SharedHistoryRetention.canDiscard(discardedBy: ["owner"], participants: nil))
+        #expect(!SharedHistoryRetention.canDiscard(discardedBy: ["owner"], participants: []))
+    }
+
+    @Test func fullyDiscardedArchiveDropsEventsAndCannotRestoreProgress() throws {
+        var cache = zone()
+        let record = try show(cache)
+        record["removed"] = 1 as CKRecordValue
+        let event = CKRecord(recordType: "HouseholdEpisode", recordID: .init(recordName: "old", zoneID: cache.zoneID))
+        event["showID"] = 1 as CKRecordValue
+        event["episodeID"] = 10 as CKRecordValue
+        event["revision"] = "revision" as CKRecordValue
+        try cache.apply(records: [header(cache), record, event], deleted: [], token: nil)
+        #expect(try cache.records(forShowID: 1).count == 2)
+        record["payload"] = nil
+        try cache.apply(records: [record], deleted: [], token: nil)
+        #expect(try cache.list(removed: true)?.programmes.isEmpty == true)
+        #expect(cache.recordData["old"] == nil)
+        try cache.apply(records: [event], deleted: [], token: nil)
+        #expect(cache.recordData["old"] == nil)
     }
 
     @Test func recentAutomaticRefreshIsSkippedButManualRefreshIsNot() {

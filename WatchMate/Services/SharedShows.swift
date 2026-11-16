@@ -17,6 +17,8 @@ struct SharedProgramme: Codable, Identifiable {
     var skippedEpisodeIDs: Set<Int>? = nil
     var notes: String? = nil
     var revision: String = UUID().uuidString
+    var removalID: String? = nil
+    var discardedBy: Set<String>? = nil
     var id: Int { show.id }
 }
 
@@ -46,6 +48,8 @@ final class SharedShows {
             onProgressChanged?()
         }
     }
+    @ObservationIgnored var onRemovedProgrammes: (([SharedProgramme]) throws -> Void)?
+    @ObservationIgnored var retainedShowIDs: (() throws -> Set<Int>)?
     @ObservationIgnored var onMembershipChanged: (() -> Void)?
     @ObservationIgnored var onProgressChanged: (() -> Void)?
     @ObservationIgnored var onAccountInvalidated: (() -> Void)?
@@ -286,6 +290,8 @@ final class SharedShows {
             guard session == generation else { return }
             lastSuccessfulRefresh = Date()
             refreshMessage = nil
+            try reconcileRemovedProgrammes()
+            try await retainHistory(for: (try retainedShowIDs?() ?? []).union(showIDs))
         } catch {
             guard session == generation else { return }
             if let cloudError = error as? CKError, cloudError.code == .notAuthenticated { clearCachedLists() }
@@ -344,7 +350,7 @@ final class SharedShows {
         remember([record], shared: shared, session: session)
     }
 
-    private func remember(_ records: [CKRecord], shared: Bool, session: UUID) {
+    private func remember(_ records: [CKRecord], shared: Bool, session: UUID, deleted: [CKRecord.ID] = []) {
         guard session == generation, let record = records.first else { return }
         cacheRevision += 1
         guard cache != nil else { return }
@@ -352,7 +358,7 @@ final class SharedShows {
         var zone = cache?.zones[key] ?? SharedZoneCache(zoneID: record.recordID.zoneID, shared: shared)
         do {
             let token = try zone.changeToken()
-            try zone.apply(records: records, deleted: [], token: token)
+            try zone.apply(records: records, deleted: deleted, token: token)
             let list = try zone.list()
             cache?.zones[key] = zone
             publishList(list, zoneID: zone.zoneID)
@@ -455,6 +461,128 @@ final class SharedShows {
         } catch { errorMessage = error.localizedDescription }
     }
 
+    /// Re-following a show withdraws this participant's previous cleanup vote.
+    func retainHistory(for showIDs: Set<Int>) async throws {
+        guard !showIDs.isEmpty, let cache else { return }
+        let owner = cache.ownerID
+        let session = generation
+        for zone in cache.zones.values {
+            let candidates = try zone.list(removed: true)?.programmes.filter {
+                showIDs.contains($0.id) && $0.discardedBy?.contains(owner) == true
+            } ?? []
+            let database = zone.shared ? container.sharedCloudDatabase : container.privateCloudDatabase
+            for programme in candidates {
+                let record = try await database.record(for: .init(recordName: "show-\(programme.id)", zoneID: zone.zoneID))
+                guard session == generation else { throw CancellationError() }
+                guard let data = record["payload"] as? Data else { continue }
+                var current = try JSONDecoder().decode(SharedProgramme.self, from: data)
+                guard current.discardedBy?.remove(owner) != nil else { continue }
+                record["payload"] = try JSONEncoder().encode(current) as CKRecordValue
+                let saved = try await database.save(record)
+                guard session == generation else { throw CancellationError() }
+                remember(saved, shared: zone.shared, session: session)
+            }
+        }
+    }
+
+    /// A participant's final removal must not destroy another participant's recovery data.
+    /// Every accepted participant must explicitly release their final copy first.
+    func discardRetainedHistory(_ showID: Int) async throws -> Bool {
+        guard !isDemo else { return !showIDs.contains(showID) }
+        guard !loading, accountID != nil else {
+            throw APIError.message("Please wait for shared lists to finish updating.")
+        }
+        let session = generation
+        await refresh()
+        guard session == generation else { throw CancellationError() }
+        guard refreshMessage == nil, let cache else {
+            throw APIError.message("Could not check all shared lists. Your show and history have been kept. Try again when connected.")
+        }
+        guard !showIDs.contains(showID) else { return false }
+        let owner = try await container.userRecordID().recordName
+        guard session == generation else { throw CancellationError() }
+        var archives: [(SharedZoneCache, [CKRecord])] = []
+        // Check every zone before erasing any history; a failed fetch must leave archives intact.
+        for seed in cache.zones.values {
+            let database = seed.shared ? container.sharedCloudDatabase : container.privateCloudDatabase
+            let zone = try await fetchZone(SharedZoneCache(zoneID: seed.zoneID, shared: seed.shared), database: database)
+            guard session == generation else { throw CancellationError() }
+            let records = try zone.records(forShowID: showID)
+            guard let record = records.first(where: { $0.recordType == "HouseholdShow" }) else { continue }
+            guard (record["removed"] as? Int ?? 0) != 0 else {
+                throw APIError.message("This programme was added to a shared list. Refresh before removing it from My Shows.")
+            }
+            archives.append((seed, records))
+        }
+        for (seed, records) in archives {
+            let database = seed.shared ? container.sharedCloudDatabase : container.privateCloudDatabase
+            guard var record = records.first(where: { $0.recordType == "HouseholdShow" }) else { continue }
+            if let payload = record["payload"] as? Data {
+                var programme = try JSONDecoder().decode(SharedProgramme.self, from: payload)
+                var discarded = programme.discardedBy ?? []
+                discarded.insert(owner)
+                programme.discardedBy = discarded
+                let participants = try await retentionParticipants(in: seed, owner: owner)
+                guard session == generation else { throw CancellationError() }
+                if SharedHistoryRetention.canDiscard(discardedBy: discarded, participants: participants) {
+                    record["payload"] = nil
+                } else {
+                    record["payload"] = try JSONEncoder().encode(programme) as CKRecordValue
+                }
+            }
+            let deleting = record["payload"] == nil
+                ? records.filter { $0.recordType == "HouseholdEpisode" }.map(\.recordID) : []
+            // Save the archive's change tag with every batch. A concurrent restoration
+            // aborts cleanup rather than deleting events from a newly active programme.
+            let batches = max(1, (deleting.count + 99) / 100)
+            for batch in 0..<batches {
+                let ids = Array(deleting.dropFirst(batch * 100).prefix(100))
+                let result = try await database.modifyRecords(saving: [record], deleting: ids,
+                    savePolicy: .ifServerRecordUnchanged, atomically: true)
+                guard session == generation else { throw CancellationError() }
+                guard let saved = result.saveResults[record.recordID] else {
+                    throw APIError.message("iCloud did not confirm history cleanup.")
+                }
+                record = try saved.get()
+                for id in ids {
+                    guard let outcome = result.deleteResults[id] else {
+                        throw APIError.message("iCloud did not confirm episode cleanup.")
+                    }
+                    try outcome.get()
+                }
+                remember([record], shared: seed.shared, session: session, deleted: ids)
+            }
+        }
+        return true
+    }
+
+    private func retentionParticipants(in zone: SharedZoneCache, owner: String) async throws -> Set<String>? {
+        let database = zone.shared ? container.sharedCloudDatabase : container.privateCloudDatabase
+        do {
+            guard let share = try await database.record(for: .init(recordName: CKRecordNameZoneWideShare,
+                                                                   zoneID: zone.zoneID)) as? CKShare else { return nil }
+            guard share.publicPermission == .none else { return nil }
+            let participants = share.participants.filter { $0.acceptanceStatus == .accepted || $0.role == .owner }
+            let ids = participants.compactMap { $0.userIdentity.userRecordID?.recordName }
+            guard ids.count == participants.count, !ids.isEmpty else { return nil }
+            return Set(ids)
+        } catch let error as CKError where error.code == .unknownItem && !zone.shared {
+            return [owner] // An owned list without an invitation has only its owner.
+        }
+    }
+
+    private func reconcileRemovedProgrammes() throws {
+        let activeIDs = showIDs
+        let removed = try cache?.zones.values.flatMap {
+            try $0.list(removed: true)?.programmes ?? []
+        } ?? []
+        let owner = cache?.ownerID
+        try onRemovedProgrammes?(removed.filter { programme in
+            !activeIDs.contains(programme.id)
+                && owner.map { programme.discardedBy?.contains($0) != true } != false
+        })
+    }
+
     func showInMyShows(_ showID: Int, visible: Bool = true) {
         guard let accountID else { return }
         if visible { personalShowIDs.insert(showID) }
@@ -502,11 +630,20 @@ final class SharedShows {
             try publishAddedProgramme(record, in: list)
             return
         }
-        record["payload"] = try JSONEncoder().encode(programme) as CKRecordValue
+        // Restore this list's own seed and revision, so its episode events (including
+        // unwatches and skips) remain authoritative instead of importing personal history.
+        var restored = programme
+        if let data = record["payload"] as? Data {
+            restored = try JSONDecoder().decode(SharedProgramme.self, from: data)
+        }
+        restored.removalID = nil
+        restored.discardedBy = nil
+        record["payload"] = try JSONEncoder().encode(restored) as CKRecordValue
         record["removed"] = 0 as CKRecordValue
         let saved = try await database.save(record)
         guard session == generation else { throw CancellationError() }
         try publishAddedProgramme(saved, in: list)
+        await refresh()
     }
 
     /// A confirmed add must be visible even when the disk cache needs recovery.
@@ -578,16 +715,36 @@ final class SharedShows {
         let id = CKRecord.ID(recordName: "show-\(programme.id)", zoneID: list.zoneID)
         let record = try await database.record(for: id)
         guard session == generation else { throw CancellationError() }
-        if let payload = record["payload"] as? Data {
-            let current = try JSONDecoder().decode(SharedProgramme.self, from: payload)
-            guard current.revision == programme.revision else {
-                throw APIError.message("This programme has been replaced. Refresh the list before removing it.")
-            }
+        guard let payload = record["payload"] as? Data else {
+            throw APIError.message("This shared programme could not be read.")
         }
-        // A tombstone makes removal atomic. Re-adding uses a new revision so old episode events cannot reappear.
+        var current = try JSONDecoder().decode(SharedProgramme.self, from: payload)
+        guard current.revision == programme.revision else {
+            throw APIError.message("This programme has been replaced. Refresh the list before removing it.")
+        }
+        // Keep the revision and every episode event for accidental-removal recovery.
+        // A separate removal identifier makes repeated remove/restore cycles distinguishable.
+        if (record["removed"] as? Int ?? 0) == 0 {
+            current.removalID = UUID().uuidString
+            record["payload"] = try JSONEncoder().encode(current) as CKRecordValue
+        }
         record["removed"] = 1 as CKRecordValue
-        let saved = try await database.save(record)
+        let result = try await database.modifyRecords(saving: [record], deleting: [],
+                                                      savePolicy: .ifServerRecordUnchanged, atomically: true)
+        guard let outcome = result.saveResults[id] else {
+            throw APIError.message("iCloud did not confirm the removal.")
+        }
+        let saved = try outcome.get()
+        guard session == generation else { throw CancellationError() }
         remember(saved, shared: list.shared, session: session)
+        // A confirmed removal must also work when the local cache needs recovery.
+        if let index = lists.firstIndex(where: { $0.id == list.id }) {
+            let existing = lists[index]
+            lists[index] = HouseholdList(zoneID: existing.zoneID, name: existing.name,
+                shared: existing.shared, programmes: existing.programmes.filter { $0.id != programme.id },
+                photoData: existing.photoData)
+        }
+        if !showIDs.contains(programme.id) { try onRemovedProgrammes?([current]) }
         await refresh()
     }
 

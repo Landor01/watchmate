@@ -9,7 +9,7 @@ struct SharedZoneCache: Codable {
     let shared: Bool
     var recordData: [String: Data] = [:]
     var tokenData: Data?
-    // Only revisions explicitly replaced or removed are safe to discard across incremental pages.
+    // Removed programmes retain their revision and events; only replacements obsolete events.
     var obsoleteEpisodeRevisions: Set<String>?
 
     init(zoneID: CKRecordZone.ID, shared: Bool) {
@@ -26,6 +26,18 @@ struct SharedZoneCache: Codable {
     }
 
     func changeToken() throws -> CKServerChangeToken? {
+        // Older caches discarded events for removed shows. Fetch a full snapshot once
+        // to recover those events from iCloud before resuming incremental changes.
+        if let obsoleteEpisodeRevisions, !obsoleteEpisodeRevisions.isEmpty {
+            for data in recordData.values {
+                let record = try decode(data)
+                if record.recordType == "HouseholdShow",
+                   let programme = try programme(in: record),
+                   obsoleteEpisodeRevisions.contains(programme.revision) {
+                    return nil
+                }
+            }
+        }
         guard let tokenData else { return nil }
         return try NSKeyedUnarchiver.unarchivedObject(ofClass: CKServerChangeToken.self, from: tokenData)
     }
@@ -40,8 +52,8 @@ struct SharedZoneCache: Codable {
                old.revision != replacement?.revision {
                 obsolete.insert(old.revision)
             }
-            if (record["removed"] as? Int ?? 0) != 0, let replacement {
-                obsolete.insert(replacement.revision)
+            if let replacement {
+                obsolete.remove(replacement.revision)
             }
         }
         for id in deleted { recordData.removeValue(forKey: id.recordName) }
@@ -62,6 +74,15 @@ struct SharedZoneCache: Codable {
         tokenData = try token.map { try NSKeyedArchiver.archivedData(withRootObject: $0, requiringSecureCoding: true) }
     }
 
+    func records(forShowID showID: Int) throws -> [CKRecord] {
+        try recordData.values.compactMap { data in
+            let record = try decode(data)
+            return record.recordID.recordName == "show-\(showID)"
+                || (record.recordType == "HouseholdEpisode" && record["showID"] as? Int == showID)
+                ? record : nil
+        }
+    }
+
     private func decode(_ data: Data) throws -> CKRecord {
         guard let record = try NSKeyedUnarchiver.unarchivedObject(ofClass: CKRecord.self, from: data) else {
             throw APIError.message("The saved shared list could not be read.")
@@ -74,7 +95,7 @@ struct SharedZoneCache: Codable {
         return try JSONDecoder().decode(SharedProgramme.self, from: data)
     }
 
-    func list() throws -> HouseholdList? {
+    func list(removed: Bool = false) throws -> HouseholdList? {
         struct Event {
             let revision: String
             let id: Int
@@ -96,8 +117,9 @@ struct SharedZoneCache: Codable {
                     name = record["name"] as? String
                     photo = record["photoData"] as? Data
                 case "HouseholdShow":
-                    if (record["removed"] as? Int ?? 0) == 0 {
+                    if ((record["removed"] as? Int ?? 0) != 0) == removed {
                         guard let programme = try programme(in: record) else {
+                            if removed { break } // A fully discarded archive keeps only its tombstone.
                             throw APIError.message("A shared programme could not be read.")
                         }
                         programmes.append(programme)
@@ -126,7 +148,8 @@ struct SharedZoneCache: Codable {
             }
             return SharedProgramme(show: programme.show, addedBy: programme.addedBy,
                 episodes: episodes.values.sorted { ($0.season, $0.number) < ($1.season, $1.number) },
-                skippedEpisodeIDs: skipped, notes: programme.notes, revision: programme.revision)
+                skippedEpisodeIDs: skipped, notes: programme.notes, revision: programme.revision,
+                removalID: programme.removalID, discardedBy: programme.discardedBy)
         }
         return HouseholdList(zoneID: zoneID, name: name, shared: shared,
                              programmes: merged.sorted { $0.show.title < $1.show.title }, photoData: photo)
@@ -169,6 +192,13 @@ struct SharedShowsCache: Codable {
         let url = Self.url(accountID: accountID)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(self).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
+enum SharedHistoryRetention {
+    static func canDiscard(discardedBy: Set<String>, participants: Set<String>?) -> Bool {
+        guard let participants, !participants.isEmpty else { return false }
+        return participants.isSubset(of: discardedBy)
     }
 }
 

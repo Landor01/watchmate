@@ -30,10 +30,12 @@ struct SharedShowsView: View {
                 }
                 if !store.settings.demoMode && store.sharedShows.lists.contains(where: { !$0.programmes.isEmpty }) {
                     Section {
-                        NavigationLink("Sync all viewing progress to Trakt") {
+                        NavigationLink("Match my progress to shared progress") {
                             SharedHistoryImportView(programmes: store.sharedShows.lists.flatMap(\.programmes))
                         }
                         .disabled(store.busy)
+                    } footer: {
+                        Text("Review changes to your Trakt viewing history to match all shared lists. Pull to refresh retrieves the latest shared progress.")
                     }
                 }
                 if !store.sharedShows.historyOffers.isEmpty {
@@ -103,26 +105,31 @@ private struct HouseholdListView: View {
                     .disabled(store.settings.demoMode)
                 if !store.settings.demoMode && !list.programmes.isEmpty {
                     Section {
-                        NavigationLink("Sync all viewing progress to Trakt") {
+                        NavigationLink("Match my progress to shared progress") {
                             SharedHistoryImportView(programmes: list.programmes)
                         }
                         .disabled(store.busy)
+                    } footer: {
+                        Text("Review changes to your Trakt viewing history to match this shared list. Pull to refresh retrieves the latest shared progress.")
                     }
                 }
                 if list.programmes.isEmpty {
                     Text("Add programmes from My Shows or search for something new.")
                 }
-                let completedIDs = completedProgrammeIDs(in: list)
-                let active = list.programmes.filter { !completedIDs.contains($0.id) }
-                let completed = list.programmes.filter { completedIDs.contains($0.id) }
-                if !active.isEmpty {
+                let groups = programmeGroups(in: list)
+                if !groups.active.isEmpty {
                     Section {
-                        programmeRows(active, in: list)
+                        programmeRows(groups.active, in: list)
                     }
                 }
-                if !completed.isEmpty {
+                if !groups.upToDate.isEmpty {
+                    Section("Up to date") {
+                        programmeRows(groups.upToDate, in: list)
+                    }
+                }
+                if !groups.completed.isEmpty {
                     Section("Completed") {
-                        programmeRows(completed, in: list)
+                        programmeRows(groups.completed, in: list)
                     }
                 }
             } else if store.sharedShows.loading || !checkedMissingList {
@@ -184,7 +191,7 @@ private struct HouseholdListView: View {
                 }
             }
         } message: {
-            Text("This removes the programme and its shared progress from this list. Everyone’s personal Trakt history is kept.")
+            Text("This removes the programme from this list for everyone. If it is in no other shared lists, it returns to My Shows. This list’s viewing history is kept in case you add it back. Everyone’s Trakt history is kept.")
         }
     }
 
@@ -236,18 +243,31 @@ private struct HouseholdListView: View {
         }
     }
 
-    private func completedProgrammeIDs(in list: HouseholdList) -> Set<Int> {
+    private func programmeGroups(in list: HouseholdList) -> (active: [SharedProgramme], upToDate: [SharedProgramme], completed: [SharedProgramme]) {
         let now = Date()
-        return Set(list.programmes.compactMap { programme in
-            guard let episodes = episodes(for: programme) else { return nil }
+        var active: [SharedProgramme] = []
+        var upToDate: [SharedProgramme] = []
+        var completed: [SharedProgramme] = []
+        for programme in list.programmes {
+            guard let episodes = episodes(for: programme) else {
+                active.append(programme)
+                continue
+            }
             let watched = Set(programme.episodes.map(\.id))
             let skipped = programme.skippedEpisodeIDs ?? []
             let states = episodes.map {
                 EpisodeState(season: $0.season, number: $0.number, firstAired: Dates.parse($0.firstAired),
                              watched: watched.contains($0.ids.trakt), skipped: skipped.contains($0.ids.trakt))
             }
-            return EpisodeRules.isCaughtUp(states, now: now, includeSpecials: store.settings.includeSpecials) ? programme.id : nil
-        })
+            if EpisodeRules.isComplete(states, includeSpecials: store.settings.includeSpecials) {
+                completed.append(programme)
+            } else if EpisodeRules.isUpToDate(states, now: now, includeSpecials: store.settings.includeSpecials) {
+                upToDate.append(programme)
+            } else {
+                active.append(programme)
+            }
+        }
+        return (active, upToDate, completed)
     }
 
     private func episodes(for programme: SharedProgramme) -> [RemoteEpisode]? {
@@ -340,7 +360,7 @@ private struct MoveSharedProgrammeView: View {
                     destination = nil
                     confirming = true
                 }
-                Text("Keep your personal Trakt history. To use the shared progress instead, sync viewing history from the programme’s menu before moving it.")
+                Text("Keep your personal Trakt history. To use the shared progress instead, choose Match my progress to shared progress from the programme’s menu before moving it.")
                     .font(.footnote).foregroundStyle(Color.readableSecondary)
             }
             Section("Move to another shared list") {
@@ -385,7 +405,7 @@ private struct MoveSharedProgrammeView: View {
             if let destination {
                 Text("This removes the programme from \(source.name) for everyone and shares its watched and skipped progress with everyone in \(destination.name). Personal Trakt histories are kept.")
             } else {
-                Text("This removes the programme and its shared progress from \(source.name) for everyone and adds it to your My Shows. Your personal Trakt history is kept. Copies in other shared lists are unchanged.")
+                Text("This removes the programme from \(source.name) for everyone and adds it to your My Shows. This list’s viewing history is kept in case you add it back. Your personal Trakt history and copies in other shared lists are unchanged.")
             }
         }
     }
@@ -632,7 +652,7 @@ struct SharedHistoryImportView: View {
                                 HStack(spacing: 8) {
                                     Image(systemName: "arrow.triangle.2.circlepath")
                                         .accessibilityHidden(true)
-                                    Text("Replace progress & sync")
+                                    Text("Use shared progress")
                                         .multilineTextAlignment(.center)
                                 }
                                 .font(.headline)
@@ -646,7 +666,7 @@ struct SharedHistoryImportView: View {
                 }
             }
             if importer.running {
-                Section("Syncing to Trakt") {
+                Section("Matching Trakt to shared progress") {
                     VStack(spacing: 16) {
                         Label("Matching your shared progress", systemImage: "arrow.triangle.2.circlepath")
                             .font(.headline)
@@ -685,7 +705,7 @@ struct SharedHistoryImportView: View {
                 }
             }
         }
-        .navigationTitle("Sync viewing history")
+        .navigationTitle("Match shared progress")
         .navigationBarBackButtonHidden(importer.running || importer.preparing)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -695,11 +715,11 @@ struct SharedHistoryImportView: View {
         }
         .interactiveDismissDisabled(importer.running || importer.preparing)
         .task { if !PreviewEnvironment.isRunning, !importer.running { await importer.prepare(programmes: programmes, store: store) } }
-        .alert("Overwrite your existing progress?", isPresented: $confirming) {
-            Button("Overwrite and sync", role: .destructive) { importer.start(store: store) }
+        .alert("Replace your Trakt progress?", isPresented: $confirming) {
+            Button("Use shared progress", role: .destructive) { importer.start(store: store) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your existing viewing progress for \(selectionTitle) will be overwritten to match the sharer’s progress. \(importer.preview?.watchCount ?? 0) episodes will be marked watched and \(importer.preview?.unwatchCount ?? 0) will be marked unwatched. This cannot be automatically undone.")
+            Text("Your Trakt viewing history for \(selectionTitle) will be overwritten to match the shared progress. \(importer.preview?.watchCount ?? 0) episodes will be marked watched and \(importer.preview?.unwatchCount ?? 0) will be marked unwatched. This cannot be automatically undone.")
         }
     }
 }
@@ -753,7 +773,7 @@ private struct SharedHistoryChangeSummary: View {
             if preview.changes.isEmpty {
                 Label("You're already in sync", systemImage: "checkmark.circle.fill")
                     .font(.title3.bold())
-                Text("Your viewing progress matches. There's nothing to change.")
+                Text("Your Trakt viewing history already matches the shared progress. There's nothing to change.")
                     .font(.subheadline).foregroundStyle(Color.readableSecondary)
             } else {
                 Text("Here's what will change")
@@ -917,11 +937,11 @@ struct SharedHistoryInboxView: View {
                 } header: {
                     Text("Or choose individually")
                 } footer: {
-                    Text("Syncing replaces your Trakt progress. You'll review changes before confirming.")
+                    Text("Using shared progress replaces your Trakt viewing history to match the shared list. You'll review changes before confirming.")
                 }
             }
         }
-        .navigationTitle("Sync shared shows")
+        .navigationTitle("Match shared progress")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showingReview) {
             SharedHistoryImportView(programmes: selectedProgrammes)
@@ -960,7 +980,7 @@ private struct SharedHistoryInboxHeader: View {
             VStack(spacing: 6) {
                 Text("Watch together")
                     .font(.title2.bold())
-                Text("Match your progress for \(count) shared programmes.")
+                Text("Match your Trakt viewing history to the shared progress for \(count) programmes.")
                     .font(.subheadline)
                     .foregroundStyle(Color.readableSecondary)
             }
@@ -969,7 +989,7 @@ private struct SharedHistoryInboxHeader: View {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .accessibilityHidden(true)
-                    Text("Sync all")
+                    Text("Use shared progress for all")
                         .multilineTextAlignment(.center)
                     // Balance the icon so the title stays centered in the button.
                     Image(systemName: "arrow.triangle.2.circlepath")
@@ -1028,7 +1048,7 @@ private struct SharedHistoryOfferActions: View {
     let keepHistory: () -> Void
 
     var body: some View {
-        Button("Sync", systemImage: "arrow.triangle.2.circlepath", action: sync)
+        Button("Use shared progress", systemImage: "arrow.triangle.2.circlepath", action: sync)
             .buttonStyle(.bordered)
         Button("Keep my progress", action: keepHistory)
             .buttonStyle(.borderless)

@@ -50,6 +50,20 @@ struct CatalogueRequestTests {
         #expect(await reopened.readSnapshot(2)?.episodes.isEmpty == true)
     }
 
+    @Test func finalRemovalClearsCatalogueFromMemoryAndDiskOnlyForThatShow() async throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = EpisodeCatalogueCache(directory: directory)
+        await cache.saveSnapshot([], showID: 1)
+        await cache.saveSnapshot([], showID: 2)
+        try await cache.removeSnapshot(1)
+        #expect(await cache.readSnapshot(1) == nil)
+        let reopened = EpisodeCatalogueCache(directory: directory)
+        #expect(await reopened.readSnapshot(1) == nil)
+        #expect(await reopened.readSnapshot(2) != nil)
+        try await cache.removeSnapshot(1)
+    }
+
     @Test func concurrentReadsShareRequestAndCacheExpires() async throws {
         var date = Date(timeIntervalSince1970: 100)
         let cache = CatalogueReadCache<Int, Int>(lifetime: 60, now: { date })

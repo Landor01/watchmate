@@ -39,6 +39,23 @@ struct CloudSyncTests {
         #expect(journal.values == edited)
     }
 
+    @Test func finalShowRemovalClearsPreferencesWithoutTouchingAnotherShow() throws {
+        var journal = CloudSyncJournal()
+        journal.capture(["show:7": Data("metadata".utf8), "notes:7": Data("notes".utf8),
+                         "skip:7:1:1": Data("skip".utf8), "notes:70": Data("keep".utf8),
+                         "skip:70:1:1": Data("keep skip".utf8)])
+        let older = try #require(journal.values["notes:7"])
+        try journal.clearShowPreferences(7)
+        journal = try JSONDecoder().decode(CloudSyncJournal.self, from: JSONEncoder().encode(journal))
+        journal.merge("notes:7", value: older)
+        #expect(journal.values["show:7"]?.data.isEmpty == true)
+        #expect(journal.values["notes:7"]?.data.isEmpty == true)
+        #expect(journal.values["skip:7:1:1"]?.data.isEmpty == true)
+        #expect(try JSONDecoder().decode(Bool.self, from: #require(journal.values["following:7"]?.data)) == false)
+        #expect(journal.values["notes:70"]?.data == Data("keep".utf8))
+        #expect(journal.values["skip:70:1:1"]?.data == Data("keep skip".utf8))
+    }
+
     @Test func unchangedSnapshotDoesNotCreateAnotherRevision() {
         var journal = CloudSyncJournal()
         let snapshot = ["region": Data("GB".utf8)]

@@ -124,7 +124,7 @@ struct ShowDetailView: View {
             }
             Section {
                 Button("Remove from My Shows", role: .destructive) { hideConfirmation = true }.disabled(store.busy)
-                Text("This removes the programme from WatchMate. Your Trakt history and watchlist are kept. Use + in My Shows to add it again.")
+                Text("This removes the programme from My Shows. If it is in no shared lists, its local data is deleted. Shared history is cleared only after every participant removes their final copy. Your Trakt history and watchlist are kept.")
                     .font(.caption).foregroundStyle(Color.readableSecondary)
             }
         }.navigationTitle(show.title).navigationBarTitleDisplayMode(.inline)
@@ -173,8 +173,7 @@ struct ShowDetailView: View {
             .confirmationDialog("Remove \(show.title) from My Shows?", isPresented: $hideConfirmation, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) {
                     Task {
-                        await store.hide(show)
-                        if !show.isFollowing { dismiss() }
+                        if await store.hide(show) { dismiss() }
                     }
                 }
             }
