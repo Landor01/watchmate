@@ -11,28 +11,34 @@ struct WhatsNewView: View {
     // Release highlights. Give each feature a unique, stable ID when updating future releases.
     static let defaultItems: [Item] = [
         Item(
-            id: "consistent-episode-details",
+            id: "clearer-list-selection",
             systemImage: "list.bullet.rectangle",
-            title: "Clearer, more consistent episode details",
-            detail: "Episode details now use a consistent layout across My Shows and shared lists. Shared programmes also show synopses and streaming services for your selected region, with streaming links available from episode details."
+            title: "Keep your place",
+            detail: "Selected rows now have a full-row highlight in My Shows, Shared Shows, Up Next and Coming Soon. In portrait, the highlight stays when you return from details, so it’s easy to see where you left off."
         ),
         Item(
-            id: "shared-list-progress-groups",
-            systemImage: "checkmark.circle",
-            title: "Shared lists, organised like My Shows",
-            detail: "Shared lists now separate programmes with episodes to watch, Up to date programmes waiting for upcoming episodes, and Completed programmes. Each list uses its own watched progress and your Include Specials setting."
+            id: "adaptive-programme-layouts",
+            systemImage: "rectangle.split.2x1",
+            title: "More room for your shows",
+            detail: "My Shows and shared list contents display programmes alongside their details in landscape on iPad and an open iPhone Duo, starting with the first programme. Portrait and closed Duo layouts stay in a single column, with clearer row arrows and section headings."
         ),
         Item(
-            id: "shared-programme-removal",
-            systemImage: "arrow.uturn.backward.circle",
-            title: "Keep your shows when sharing changes",
-            detail: "Remove a programme directly from its shared programme screen. When it leaves its last shared list, it returns to My Shows. Adding it back to the same list restores that list’s watched and skipped progress and notes."
+            id: "pinned-viewing-summaries",
+            systemImage: "pin",
+            title: "Useful details stay in view",
+            detail: "The Up Next summary stays at the top as you scroll. Shared list information stays above programme details in two-column layouts, and Coming Soon shows a floating date when the calendar scrolls out of view."
         ),
         Item(
-            id: "removed-show-cleanup",
-            systemImage: "trash",
-            title: "Clear out shows you no longer need",
-            detail: "Removing your final copy from My Shows clears its local data. Retained shared history is only cleared after every participant has removed their final copy. Your Trakt viewing history is kept."
+            id: "delete-or-leave-shared-lists",
+            systemImage: "person.2.slash",
+            title: "Delete or leave shared lists",
+            detail: "Swipe to delete a list you own or leave one shared with you. Deleting removes the list and its shared history for everyone; leaving keeps it for the other participants. Both ask for confirmation and keep everyone’s personal Trakt history."
+        ),
+        Item(
+            id: "separate-shared-list-toolbar-actions",
+            systemImage: "person.badge.plus",
+            title: "Simpler shared list controls",
+            detail: "Separate Add programme and Manage people buttons make it easier to choose what to watch and who to watch with."
         )
     ]
 
@@ -49,7 +55,7 @@ struct WhatsNewView: View {
     let version: String
     var items: [Item] = Self.defaultItems
     var navigationTitle: LocalizedStringResource = "What’s New"
-    var introduction: LocalizedStringResource = "This update brings clearer programme details, better organised shared lists and improvements to managing your shows."
+    var introduction: LocalizedStringResource = "Keep your place with clearer selection highlights, layouts that adapt to your screen, and viewing summaries that stay in sight. Shared lists are easier to manage too."
     var footerText: LocalizedStringResource = "Thanks for using WatchMate!"
     var dismissButtonTitle: LocalizedStringResource = "Continue"
     let onDismiss: () -> Void

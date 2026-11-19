@@ -287,6 +287,8 @@ private struct SeasonSection: View {
 }
 
 private struct SeasonEpisodeRow: View {
+    @Environment(\.rememberedListSelection) private var rememberedSelection
+    @State private var rowID = UUID()
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(AppStore.self) private var store
     let episode: Episode
@@ -304,6 +306,7 @@ private struct SeasonEpisodeRow: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Button {
+                    rememberedSelection?.wrappedValue = rowID
                     selectedEpisode = episode
                 } label: {
                     HStack {
@@ -361,6 +364,7 @@ private struct SeasonEpisodeRow: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }.padding(.vertical, 4)
+        .modifier(ProgrammeSelectionHighlight(isSelected: rememberedSelection?.wrappedValue == rowID))
     }
 }
 

@@ -241,6 +241,7 @@ private struct OnboardingServicesSection: View {
                             }
                         }
                     ))
+                        .modifier(ProgrammeSelectionHighlight(isSelected: settings.selectedProviders.contains(provider.id)))
                 }
             }
         } header: {

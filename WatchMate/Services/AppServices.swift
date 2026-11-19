@@ -27,6 +27,8 @@ final class AppServices {
             container = try ModelContainer(for: Show.self, Episode.self, configurations: configuration)
             try AppStoreScreenshotMode.seed(in: container.mainContext)
             store = AppStore(context: container.mainContext, settings: Settings())
+            // Fixture launches skip AppStore.start(), so prepare shared lists here too.
+            store.sharedShows.prepareDemo(shows: try store.allShows())
             return
         }
         // Keep the existing database location when adding the widget's App Group.

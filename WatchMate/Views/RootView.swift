@@ -5,7 +5,11 @@ struct RootView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var myShowsColumnVisibility: NavigationSplitViewVisibility = .all
+    @State private var firstMyShow: Show?
+    @State private var selectedSharedListID: String?
+    @State private var lastSelectedSharedListID: String?
     @State private var settingsOpen = false
     @State private var showingAirDateInfo = false
     @State private var showingSharingInfo = false
@@ -67,11 +71,12 @@ struct RootView: View {
                     .tabItem { Label("Coming Soon", systemImage: "calendar") }
                     .tag(1)
                 GeometryReader { geometry in
-                    let isLandscape = geometry.size.width > geometry.size.height
+                    // Use the system's available-space traits: closed landscape is compact in height.
+                    // Portrait stays in a single stack even when both size classes are regular.
+                    let usesTwoColumns = geometry.size.width > geometry.size.height
+                        && horizontalSizeClass == .regular && verticalSizeClass == .regular
                     NavigationSplitView(columnVisibility: $myShowsColumnVisibility) {
-                        // Explicit list margins must include the outer safe area to avoid clipping the rounded background.
-                        MyShowsView(leadingMargin: geometry.safeAreaInsets.leading + 8,
-                                    trailingMargin: 8)
+                        MyShowsView(onFirstShowChange: { firstMyShow = $0 }, usesTwoColumns: usesTwoColumns)
                             .navigationSplitViewColumnWidth(geometry.size.width / 2)
                             .navigationDestination(item: $screenshotShow) { show in
                                 MyShowsDetailView(show: show)
@@ -83,7 +88,7 @@ struct RootView: View {
                                     Button("Add programme", systemImage: "plus") { searchOpen = true }
                                         .labelStyle(.iconOnly)
                                 }
-                                if isLandscape || horizontalSizeClass == .regular {
+                                if usesTwoColumns {
                                     ToolbarItem(placement: .topBarTrailing) {
                                         Button("Expand show details", systemImage: "sidebar.left") {
                                             myShowsColumnVisibility = .detailOnly
@@ -98,19 +103,26 @@ struct RootView: View {
                             }
                     } detail: {
                         NavigationStack {
-                            ContentUnavailableView("Select a show", systemImage: "tv",
-                                                   description: Text("Choose a programme from My Shows to see its details."))
-                                .toolbar(removing: .sidebarToggle)
+                            Group {
+                                if usesTwoColumns, let firstMyShow {
+                                    ShowDetailView(show: firstMyShow)
+                                        .id(firstMyShow.persistentModelID)
+                                } else {
+                                    ContentUnavailableView("Select a show", systemImage: "tv",
+                                                           description: Text("Choose a programme from My Shows to see its details."))
+                                }
+                            }
+                            .toolbar(removing: .sidebarToggle)
 
                         }
                     }
                     .navigationSplitViewStyle(.balanced)
                     .padding(.top, myShowsColumnVisibility == .detailOnly &&
-                             (isLandscape || horizontalSizeClass == .regular) ? 4 : 0)
+                             (usesTwoColumns) ? 4 : 0)
                     // Keep these controls outside the detail stack so every drill-down retains them.
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if myShowsColumnVisibility == .detailOnly &&
-                            (isLandscape || horizontalSizeClass == .regular) {
+                            (usesTwoColumns) {
                             HStack(spacing: 12) {
                                 Spacer()
                                 Button("Show My Shows list", systemImage: "sidebar.left") {
@@ -130,36 +142,47 @@ struct RootView: View {
                             .background(.bar)
                         }
                     }
-                    // Landscape iPhones can report compact width despite having room for both columns.
-                    .environment(\.horizontalSizeClass, isLandscape ? .regular : horizontalSizeClass)
-                    .onChange(of: isLandscape) { _, landscape in
-                        if landscape {
+                    // Collapse narrow landscape layouts as well as portrait layouts.
+                    .environment(\.horizontalSizeClass, usesTwoColumns ? .regular : .compact)
+                    .onChange(of: usesTwoColumns) { _, expanded in
+                        if expanded {
                             myShowsColumnVisibility = .all
                         }
                     }
                 }
                 .tabItem { Label("My Shows", systemImage: "tv") }
                 .tag(2)
-                NavigationStack {
-                    SharedShowsView()
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("About shared shows and viewing history", systemImage: "info.circle") {
-                                    showingSharingInfo = true
+                Group {
+                    if let selectedSharedListID {
+                        HouseholdListDetailView(listID: selectedSharedListID) {
+                            self.selectedSharedListID = nil
+                        }
+                    } else {
+                        NavigationStack {
+                            SharedShowsView(onSelectList: {
+                                selectedSharedListID = $0
+                                lastSelectedSharedListID = $0
+                            }, selectedListID: lastSelectedSharedListID)
+                                .toolbar {
+                                    ToolbarItem(placement: .topBarTrailing) {
+                                        Button("About shared shows and viewing history", systemImage: "info.circle") {
+                                            showingSharingInfo = true
+                                        }
+                                        .labelStyle(.iconOnly)
+                                        .imageScale(.large)
+                                    }
+                                    if #available(iOS 26.0, *) {
+                                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                                    }
+                                    settingsButton
                                 }
-                                .labelStyle(.iconOnly)
-                                .imageScale(.large)
-                            }
-                            if #available(iOS 26.0, *) {
-                                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                            }
-                            settingsButton
+                                .alert("Shared Shows and viewing history", isPresented: $showingSharingInfo) {
+                                    Button("OK", role: .cancel) {}
+                                } message: {
+                                    Text("Share programmes and group progress while keeping separate Trakt accounts. Marking shared episodes watched or unwatched also updates your own Trakt history when Shared shows update Trakt history is enabled in Settings. Other participants’ Trakt histories are unchanged.")
+                                }
                         }
-                        .alert("Shared Shows and viewing history", isPresented: $showingSharingInfo) {
-                            Button("OK", role: .cancel) {}
-                        } message: {
-                            Text("Share programmes and group progress while keeping separate Trakt accounts. Marking shared episodes watched or unwatched also updates your own Trakt history when Shared shows update Trakt history is enabled in Settings. Other participants’ Trakt histories are unchanged.")
-                        }
+                    }
                 }
                     .tabItem { Label("Shared Shows", systemImage: "person.2") }
                     .tag(3)

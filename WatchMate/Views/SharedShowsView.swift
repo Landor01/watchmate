@@ -3,7 +3,10 @@ import SwiftUI
 import SwiftData
 
 struct SharedShowsView: View {
+    var onSelectList: ((String) -> Void)? = nil
+    var selectedListID: String? = nil
     @Environment(AppStore.self) private var store
+    @State private var deleting: HouseholdList?
     @State private var name = ""
     @State private var creating = false
     @State private var working = false
@@ -30,7 +33,7 @@ struct SharedShowsView: View {
                 }
                 if !store.settings.demoMode && store.sharedShows.lists.contains(where: { !$0.programmes.isEmpty }) {
                     Section {
-                        NavigationLink("Match my progress to shared progress") {
+                        SelectionNavigationLink("Match my progress to shared progress") {
                             SharedHistoryImportView(programmes: store.sharedShows.lists.flatMap(\.programmes))
                         }
                         .disabled(store.busy)
@@ -39,11 +42,11 @@ struct SharedShowsView: View {
                     }
                 }
                 if !store.sharedShows.historyOffers.isEmpty {
-                    NavigationLink("New shared programmes: review viewing history") { SharedHistoryInboxView() }
+                    SelectionNavigationLink("New shared programmes: review viewing history") { SharedHistoryInboxView() }
                 }
                 ForEach(store.sharedShows.lists) { list in
-                    NavigationLink {
-                        HouseholdListView(listID: list.id)
+                    Button {
+                        onSelectList?(list.id)
                     } label: {
                         HStack(spacing: 12) {
                             SharedListAvatarView(name: list.name, photoData: list.photoData, size: 44)
@@ -52,6 +55,23 @@ struct SharedShowsView: View {
                                 Text(list.name).font(.headline)
                                 Text("\(list.programmes.count) programmes").font(.caption).foregroundStyle(Color.readableSecondary)
                             }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Color.readableSecondary)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .modifier(ProgrammeSelectionHighlight(isSelected: selectedListID == list.id))
+                    .swipeActions(allowsFullSwipe: false) {
+                        if !store.settings.demoMode {
+                            Button(list.shared ? "Leave" : "Delete", systemImage: "trash", role: .destructive) {
+                                deleting = list
+                            }
+                            .disabled(working || store.busy)
                         }
                     }
                 }
@@ -65,6 +85,31 @@ struct SharedShowsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { if store.connected && !store.settings.demoMode { await store.sharedShows.refresh(automatic: true) } }
         .refreshable { await store.refreshSharedShows() }
+        .confirmationDialog(deleting?.shared == true ? "Leave shared list?" : "Delete shared list for everyone?",
+                            isPresented: Binding(
+                                get: { deleting != nil },
+                                set: { if !$0 { deleting = nil } }
+                            ), titleVisibility: .visible) {
+            if let list = deleting {
+                Button(list.shared ? "Leave list" : "Delete list", role: .destructive) {
+                    working = true
+                    Task {
+                        defer { working = false }
+                        do { try await store.sharedShows.delete(list) }
+                        catch { store.sharedShows.errorMessage = error.localizedDescription }
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let list = deleting {
+                if list.shared {
+                    Text("You will leave “\(list.name)” and lose access to its shared progress. Other participants will keep the list. Your Trakt history is kept.")
+                } else {
+                    Text("“\(list.name)” and its shared viewing history will be permanently deleted for everyone. Everyone’s Trakt history is kept.")
+                }
+            }
+        }
         .alert("New shared list", isPresented: $creating) {
             TextField("List name", text: $name)
             Button("Create") {
@@ -82,10 +127,138 @@ struct SharedShowsView: View {
     }
 }
 
+/// Adapts the contents of a selected shared list, leaving the shared-list picker single-column.
+struct HouseholdListDetailView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var selectedShowID: Int?
+    @State private var preferredCompactColumn: NavigationSplitViewColumn = .sidebar
+    let listID: String
+    let onBack: () -> Void
+
+    var body: some View {
+        GeometryReader { geometry in
+            let usesTwoColumns = geometry.size.width > geometry.size.height
+                && horizontalSizeClass == .regular && verticalSizeClass == .regular
+            NavigationSplitView(columnVisibility: $columnVisibility,
+                                preferredCompactColumn: $preferredCompactColumn) {
+                HouseholdListView(
+                    listID: listID,
+                    usesTwoColumns: usesTwoColumns,
+                    selectedShowID: selectedShowID,
+                    onSelectProgramme: { showID in
+                        selectedShowID = showID
+                        preferredCompactColumn = .detail
+                    },
+                    onDefaultProgramme: { showID in
+                        if selectedShowID == nil {
+                            selectedShowID = showID
+                        }
+                    }
+                )
+                .navigationSplitViewColumnWidth(geometry.size.width / 2)
+                .toolbar(removing: .sidebarToggle)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Shared lists", systemImage: "chevron.left", action: onBack)
+                    }
+                    if usesTwoColumns {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Expand programme details", systemImage: "sidebar.left") {
+                                columnVisibility = .detailOnly
+                            }
+                            .labelStyle(.iconOnly)
+                        }
+                    }
+                }
+            } detail: {
+                SharedProgrammeDetailView(listID: listID, showID: selectedShowID,
+                                          showsNavigationTitle: !usesTwoColumns,
+                                          onBackToProgrammes: {
+                                              preferredCompactColumn = .sidebar
+                                              columnVisibility = .all
+                                          })
+                    .toolbar(removing: .sidebarToggle)
+            }
+            .navigationSplitViewStyle(.balanced)
+            .padding(.top, columnVisibility == .detailOnly && usesTwoColumns ? 4 : 0)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if columnVisibility == .detailOnly && usesTwoColumns {
+                    HStack {
+                        Spacer()
+                        Button("Show shared programme list", systemImage: "sidebar.left") {
+                            columnVisibility = .all
+                        }
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .padding(.horizontal)
+                    .background(.bar)
+                }
+            }
+            .environment(\.horizontalSizeClass, usesTwoColumns ? .regular : .compact)
+            .onChange(of: usesTwoColumns) { _, expanded in
+                if expanded {
+                    columnVisibility = .all
+                }
+            }
+        }
+    }
+}
+
+/// Keeps episode navigation in the programme detail column.
+private struct SharedProgrammeDetailView: View {
+    @Environment(AppStore.self) private var store
+    @State private var programmePath = NavigationPath()
+    let listID: String
+    let showID: Int?
+    let showsNavigationTitle: Bool
+    let onBackToProgrammes: () -> Void
+
+    var body: some View {
+        NavigationStack(path: $programmePath) {
+            Group {
+                if let showID {
+                    SharedProgrammeView(listID: listID, showID: showID,
+                                        showsNavigationTitle: showsNavigationTitle,
+                                        onBackToProgrammes: showsNavigationTitle ? onBackToProgrammes : nil)
+                        .id(showID)
+                } else {
+                    ContentUnavailableView("No programmes", systemImage: "tv",
+                                           description: Text("Add a programme to this shared list to see its details."))
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible, for: .navigationBar)
+        }
+        .onChange(of: showID) { _, _ in
+            programmePath = NavigationPath()
+        }
+        // Reserve header space without clipping the list at the header's lower edge.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !showsNavigationTitle,
+               let list = store.sharedShows.lists.first(where: { $0.id == listID }) {
+                SharedListPhotoSection(list: list, horizontal: true)
+                    .disabled(store.settings.demoMode)
+                    .padding(16)
+                    .background(.bar, in: RoundedRectangle(cornerRadius: 16))
+                    .padding(.leading, 20)
+                    .padding(.vertical, 8)
+            }
+        }
+    }
+}
+
 private struct HouseholdListView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.themeAccent) private var themeAccent
     let listID: String
+    var usesTwoColumns = false
+    var selectedShowID: Int? = nil
+    var onSelectProgramme: ((Int) -> Void)? = nil
+    var onDefaultProgramme: ((Int) -> Void)? = nil
     @State private var adding = false
     @State private var share: CKShare?
     @State private var sharing = false
@@ -98,14 +271,22 @@ private struct HouseholdListView: View {
 
     private var list: HouseholdList? { store.sharedShows.lists.first { $0.id == listID } }
 
+    private var firstProgrammeID: Int? {
+        guard let list else { return nil }
+        let groups = programmeGroups(in: list)
+        return groups.active.first?.id ?? groups.upToDate.first?.id ?? groups.completed.first?.id
+    }
+
     var body: some View {
         ThemedList {
             if let list {
-                SharedListPhotoSection(list: list)
-                    .disabled(store.settings.demoMode)
+                if !usesTwoColumns {
+                    SharedListPhotoSection(list: list)
+                        .disabled(store.settings.demoMode)
+                }
                 if !store.settings.demoMode && !list.programmes.isEmpty {
                     Section {
-                        NavigationLink("Match my progress to shared progress") {
+                        SelectionNavigationLink("Match my progress to shared progress") {
                             SharedHistoryImportView(programmes: list.programmes)
                         }
                         .disabled(store.busy)
@@ -118,7 +299,7 @@ private struct HouseholdListView: View {
                 }
                 let groups = programmeGroups(in: list)
                 if !groups.active.isEmpty {
-                    Section {
+                    Section("To watch") {
                         programmeRows(groups.active, in: list)
                     }
                 }
@@ -142,25 +323,31 @@ private struct HouseholdListView: View {
                                        description: Text("This list could not be found. It may have been deleted or stopped being shared. Pull to refresh to check again."))
             }
         }
+        .listStyle(.insetGrouped)
+        .onChange(of: firstProgrammeID, initial: true) { _, showID in
+            if let showID {
+                onDefaultProgramme?(showID)
+            }
+        }
         .task(id: list == nil) { await recoverMissingList() }
         .task(id: list?.programmes.map(\.id)) { await loadCatalogues() }
         .navigationTitle(list?.name ?? "Shared Shows")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Add programmes", systemImage: "plus") { adding = true }
-                    Button("Invite / Manage sharing", systemImage: "person.badge.plus") {
-                        guard let list else { return }
-                        working = true
-                        Task {
-                            defer { working = false }
-                            do { share = try await store.sharedShows.share(for: list); sharing = true }
-                            catch { store.sharedShows.errorMessage = error.localizedDescription }
-                        }
+                Button("Add programmes", systemImage: "plus") { adding = true }
+                    .disabled(list == nil || working || store.busy || store.settings.demoMode)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Manage sharing", systemImage: "person.badge.plus") {
+                    guard let list else { return }
+                    working = true
+                    Task {
+                        defer { working = false }
+                        do { share = try await store.sharedShows.share(for: list); sharing = true }
+                        catch { store.sharedShows.errorMessage = error.localizedDescription }
                     }
-                } label: { Image(systemName: "ellipsis.circle") }
-                .accessibilityLabel("List actions")
+                }
                 .disabled(list == nil || working || store.busy || store.settings.demoMode)
             }
         }
@@ -222,11 +409,31 @@ private struct HouseholdListView: View {
 
     private func programmeRows(_ programmes: [SharedProgramme], in list: HouseholdList) -> some View {
         ForEach(programmes) { programme in
-            NavigationLink {
-                SharedProgrammeView(listID: listID, showID: programme.id)
-            } label: {
-                SharedProgrammeRow(list: list, programme: programme)
+            Group {
+                if let onSelectProgramme {
+                    Button {
+                        onSelectProgramme(programme.id)
+                    } label: {
+                        HStack(spacing: 8) {
+                            SharedProgrammeRow(list: list, programme: programme)
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Color.readableSecondary)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    SelectionNavigationLink {
+                        SharedProgrammeView(listID: listID, showID: programme.id)
+                    } label: {
+                        SharedProgrammeRow(list: list, programme: programme)
+                    }
+                }
             }
+            .modifier(ProgrammeSelectionHighlight(isSelected: selectedShowID == programme.id))
             .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
             .swipeActions(allowsFullSwipe: false) {
                 if !store.settings.demoMode {
@@ -437,6 +644,7 @@ struct SharedProgrammePicker: View {
     @State private var working = false
     @State private var searching = false
     @State private var message: String?
+    @State private var lastSelectedShowID: Int?
     @State private var selection: RemoteShow?
     @State private var remindersEnabled = false
     @State private var reminderTime = Date()
@@ -459,6 +667,7 @@ struct SharedProgrammePicker: View {
                 Section("Move from My Shows") {
                     ForEach(personal) { show in
                         Button {
+                            lastSelectedShowID = show.traktID
                             selection = RemoteShow(title: show.title, year: nil, ids: IDs(trakt: show.traktID, tmdb: show.tmdbID, imdb: show.imdbID))
                         } label: {
                             HStack(spacing: 12) {
@@ -467,12 +676,14 @@ struct SharedProgrammePicker: View {
                                 Spacer(minLength: 0)
                             }
                         }
+                        .modifier(ProgrammeSelectionHighlight(isSelected: lastSelectedShowID == show.traktID))
                     }
                 }
             } else {
                 Section("Search results") {
                     ForEach(results) { show in
                         Button {
+                            lastSelectedShowID = show.id
                             selection = show
                         } label: {
                             HStack(spacing: 12) {
@@ -486,7 +697,9 @@ struct SharedProgrammePicker: View {
                                 Spacer(minLength: 0)
                                 if existingIDs.contains(show.id) { Image(systemName: "checkmark") }
                             }
-                        }.disabled(existingIDs.contains(show.id))
+                        }
+                        .modifier(ProgrammeSelectionHighlight(isSelected: lastSelectedShowID == show.id))
+                        .disabled(existingIDs.contains(show.id))
                     }
                 }
             }
@@ -884,7 +1097,7 @@ struct MoveToSharedListView: View {
         ThemedList {
             Section("Choose a shared list") {
                 ForEach(store.sharedShows.lists) { list in
-                    NavigationLink(list.name) {
+                    SelectionNavigationLink(list.name) {
                         SharedProgrammePicker(list: list, initialShow: RemoteShow(title: show.title, year: nil,
                                                                                 ids: IDs(trakt: show.traktID, tmdb: show.tmdbID, imdb: show.imdbID)))
                     }

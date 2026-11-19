@@ -4,10 +4,13 @@ import SwiftData
 struct ComingSoonView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.calendar) private var calendar
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Query(Show.followed) private var shows: [Show]
     @AppStorage("comingSoonCalendar") private var calendarMode = true
     @State private var selectedDate = AppStoreScreenshotMode.calendarDate
     @State private var isHingeFullyOpen = false
+    @State private var calendarHasScrolledAbove = false
 
     @State private var sharedCatalogue = SharedDiscoveryCatalogue()
 
@@ -49,6 +52,7 @@ struct ComingSoonView: View {
             let minimumCalendarWidth: CGFloat = 7 * 44 + 48
             let minimumListWidth: CGFloat = 220
             let usesColumns = viewportWidth > viewportHeight
+                && horizontalSizeClass == .regular && verticalSizeClass == .regular
                 && geometry.size.width >= minimumCalendarWidth + minimumListWidth + 1
             if calendarMode && usesColumns {
                 // Keep the divider at the fold while partially open. When flat,
@@ -73,7 +77,7 @@ struct ComingSoonView: View {
                     ThemedList {
                         if sharedCatalogue.loading { ProgressView("Loading shared programmes…").centeredProgressMessage() }
                         if let message = sharedCatalogue.message { Text(message).foregroundStyle(Color.readableSecondary) }
-                        ScheduledDateSection(entries: visibleEntries, selectedDate: selectedDate)
+                        ScheduledDateSection(entries: visibleEntries)
                     }
                     .listStyle(.insetGrouped)
                     .contentMargins(.leading, 12, for: .scrollContent)
@@ -94,14 +98,36 @@ struct ComingSoonView: View {
                     if calendarMode {
                         Section {
                             ProgrammeCalendar(selectedDate: $selectedDate, scheduledDates: dates)
+                                .onGeometryChange(for: Bool.self) { proxy in
+                                    proxy.frame(in: .named("comingSoonViewport")).maxY <= 0
+                                } action: { hasScrolledAbove in
+                                    calendarHasScrolledAbove = hasScrolledAbove
+                                }
                         }
-                        ScheduledDateSection(entries: visibleEntries, selectedDate: selectedDate)
+                        ScheduledDateSection(entries: visibleEntries)
                     } else {
                         Section("Next 30 days") {
                             ScheduledProgrammeRows(entries: visibleEntries, calendarMode: false)
                         }
                     }
                 }
+                .coordinateSpace(name: "comingSoonViewport")
+                // Overlay without changing the scroll insets, avoiding a jump at the threshold.
+                .overlay(alignment: .top) {
+                    if calendarMode && calendarHasScrolledAbove {
+                        Text(selectedDate, format: .dateTime.weekday(.wide).day().month(.wide).year())
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16)
+                            .background(.bar, in: RoundedRectangle(cornerRadius: 16))
+                            .padding(.leading, 20)
+                            .padding(.trailing, max(0, 20 - insets.trailing))
+                            .padding(.top, 8)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                }
+                .onAppear { calendarHasScrolledAbove = false }
+                .onChange(of: calendarMode) { _, _ in calendarHasScrolledAbove = false }
                 .refreshable {
                     await store.refresh(showIDs: Set(shows.filter { $0.isFollowing && $0.seriesStatus != "Ended" && $0.seriesStatus != "Canceled" }.map(\.traktID)))
                     await store.refreshSharedShows()
@@ -173,13 +199,10 @@ private struct LandscapeCalendarPanel: View {
 
 private struct ScheduledDateSection: View {
     let entries: [ScheduledProgramme]
-    let selectedDate: Date
 
     var body: some View {
         Section {
             ScheduledProgrammeRows(entries: entries, calendarMode: true)
-        } header: {
-            Text(selectedDate, format: .dateTime.weekday(.wide).day().month(.wide).year())
         }
     }
 }
@@ -205,14 +228,16 @@ private struct ScheduledProgrammeRows: View {
             )
         } else {
             ForEach(entries) { entry in
-                VStack(alignment: .leading) {
+                Group {
                     if let shared = entry.shared {
                         SharedDiscoveryRow(entry: shared)
                     } else if let show = entry.show, let episode = entry.episode {
-                        NavigationLink {
-                            EpisodeDetailView(episode: episode)
-                        } label: {
-                            ShowRow(show: show, episode: episode, squareArtwork: true, showsAiredPrefix: true, squareArtworkSize: 96)
+                        HighlightedNavigationRow {
+                            SelectionNavigationLink {
+                                EpisodeDetailView(episode: episode)
+                            } label: {
+                                ShowRow(show: show, episode: episode, squareArtwork: true, showsAiredPrefix: true, squareArtworkSize: 96)
+                            }
                         }
                     }
                 }
@@ -379,7 +404,7 @@ private struct CalendarDateButton: View {
 
 #Preview("Scheduled date") {
     PreviewHost { data in
-        List { ScheduledDateSection(entries: [ScheduledProgramme(show: data.show, episode: data.episode, date: DemoLibrary.calendarDate)], selectedDate: DemoLibrary.calendarDate) }
+        List { ScheduledDateSection(entries: [ScheduledProgramme(show: data.show, episode: data.episode, date: DemoLibrary.calendarDate)]) }
     }
 }
 

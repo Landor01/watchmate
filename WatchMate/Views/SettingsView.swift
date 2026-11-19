@@ -39,7 +39,7 @@ struct SettingsView: View {
                 if let date = settings.lastSync {
                     LabeledContent("Last Trakt sync") { Text(date, style: .relative) }
                 }
-                NavigationLink("Help") {
+                SelectionNavigationLink("Help") {
                     HelpView()
                 }
             }
@@ -53,7 +53,7 @@ struct SettingsView: View {
                 DeviceRemindersControl()
             }
             Section("My streaming services") {
-                NavigationLink {
+                SelectionNavigationLink {
                     StreamingServicesView()
                 } label: {
                     LabeledContent("Choose streaming services") {

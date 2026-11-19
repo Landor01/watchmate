@@ -36,6 +36,7 @@ struct StreamingServicesView: View {
                                 }
                             }
                         ))
+                        .modifier(ProgrammeSelectionHighlight(isSelected: store.settings.selectedProviders.contains(provider.id)))
                     }
                 }
             } header: {

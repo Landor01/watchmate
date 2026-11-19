@@ -1,11 +1,18 @@
 import SwiftUI
 
+private extension EnvironmentValues {
+    @Entry var rememberedSharedEpisode: SharedEpisodeDestination? = nil
+}
+
 struct SharedProgrammeView: View {
+    @State private var lastSelectedEpisode: SharedEpisodeDestination?
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let listID: String
     let showID: Int
+    var showsNavigationTitle = true
+    var onBackToProgrammes: (() -> Void)? = nil
     @State private var episodes: [RemoteEpisode] = []
     @State private var localShow: Show?
     @State private var posterPath: String?
@@ -104,11 +111,30 @@ struct SharedProgrammeView: View {
                 Text("This programme is no longer shared.")
             }
         }
+        .environment(\.rememberedSharedEpisode, lastSelectedEpisode)
+        .listStyle(.insetGrouped)
         .disabled(working || removing || store.busy)
-        .navigationTitle(programme?.show.title ?? "Programme")
+        .navigationDestination(for: SharedEpisodeDestination.self) { destination in
+            if let episode = episodes.first(where: {
+                $0.season == destination.season && $0.number == destination.number
+            }) {
+                SharedEpisodeDetails(listID: listID, showID: showID, episode: episode,
+                                     tmdbID: programme?.show.ids.tmdb,
+                                     posterPath: seasonPosters[episode.season] ?? posterPath,
+                                     update: update)
+                    .onAppear { lastSelectedEpisode = destination }
+            }
+        }
+        .navigationTitle(showsNavigationTitle ? (programme?.show.title ?? "Programme") : "")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(working || removing)
+        .navigationBarBackButtonHidden(working || removing || onBackToProgrammes != nil)
         .toolbar {
+            if let onBackToProgrammes {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Programmes", systemImage: "chevron.left", action: onBackToProgrammes)
+                        .disabled(working || removing)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if !store.settings.demoMode {
@@ -536,7 +562,13 @@ private struct SharedSeasonSection: View {
     }
 }
 
+private struct SharedEpisodeDestination: Hashable {
+    let season: Int
+    let number: Int
+}
+
 private struct SharedSeasonEpisodeRow: View {
+    @Environment(\.rememberedSharedEpisode) private var lastSelectedEpisode
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let row: SharedEpisodeProgress
     let listID: String
@@ -552,10 +584,8 @@ private struct SharedSeasonEpisodeRow: View {
         layout {
             SharedEpisodeArtwork(tmdbID: tmdbID, episode: row.episode, posterPath: posterPath, width: 72)
             VStack(alignment: .leading, spacing: 4) {
-                NavigationLink {
-                    SharedEpisodeDetails(listID: listID, showID: showID, episode: row.episode,
-                                         tmdbID: tmdbID, posterPath: posterPath, update: update)
-                } label: {
+                NavigationLink(value: SharedEpisodeDestination(season: row.episode.season,
+                                                               number: row.episode.number)) {
                     Text("S\(row.episode.season) E\(row.episode.number) · \(row.episode.title ?? "Episode")")
                         .font(.subheadline.bold())
                 }
@@ -564,6 +594,8 @@ private struct SharedSeasonEpisodeRow: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }.padding(.vertical, 4)
+        .modifier(ProgrammeSelectionHighlight(isSelected: lastSelectedEpisode == SharedEpisodeDestination(
+            season: row.episode.season, number: row.episode.number)))
     }
 }
 

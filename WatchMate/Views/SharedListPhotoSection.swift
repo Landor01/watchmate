@@ -57,9 +57,43 @@ struct SharedListAvatarView: View {
 
 struct SharedListPhotoSection: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let list: HouseholdList
+    var horizontal = false
+
+    var body: some View {
+        if horizontal {
+            HStack(alignment: .center, spacing: 16) {
+                SharedListPhotoEditor(list: list, horizontal: true)
+                    .frame(width: 180)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(list.name)
+                        .font(.title3.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    SharedListSummaryView(list: list)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            Section {
+                VStack(spacing: 12) {
+                    SharedListPhotoEditor(list: list)
+                    Divider()
+                        .padding(.horizontal, -16)
+                    SharedListSummaryView(list: list)
+                }
+                .frame(maxWidth: .infinity)
+                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+            }
+        }
+    }
+}
+
+private struct SharedListPhotoEditor: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     let list: HouseholdList
+    var horizontal = false
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var imageToCrop: ListPhotoSelection?
     @State private var capturedImage: UIImage?
@@ -72,61 +106,54 @@ struct SharedListPhotoSection: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        Section {
-            VStack(spacing: 12) {
-                SharedListAvatarView(name: list.name, photoData: list.photoData, size: 96)
-                    .overlay(alignment: .topTrailing) {
-                        if list.photoData != nil {
-                            Button { confirmingPhotoRemoval = true } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.title2)
-                                    .symbolRenderingMode(.palette)
-                                    .foregroundStyle(.white, .black.opacity(0.75))
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Remove list photo")
-                            .accessibilityHint("Asks for confirmation before replacing the photo with initials.")
-                            .offset(x: 12, y: -12)
-                            .popover(isPresented: $confirmingPhotoRemoval, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
-                                VStack(alignment: .leading, spacing: 16) {
-                                    Text("Remove list photo?").font(.headline)
-                                    Text("The photo will be replaced with the list’s initials for everyone on this list.")
-                                        .font(.subheadline)
-                                    (dynamicTypeSize.isAccessibilitySize
-                                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-                                     : AnyLayout(HStackLayout())) {
-                                        Button("Cancel", role: .cancel) { confirmingPhotoRemoval = false }
-                                        if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                                        Button("Remove photo", role: .destructive) {
-                                            confirmingPhotoRemoval = false
-                                            save(nil)
-                                        }
+        VStack(spacing: 12) {
+            SharedListAvatarView(name: list.name, photoData: list.photoData, size: horizontal ? 72 : 96)
+                .overlay(alignment: .topTrailing) {
+                    if list.photoData != nil {
+                        Button { confirmingPhotoRemoval = true } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.title2)
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, .black.opacity(0.75))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Remove list photo")
+                        .accessibilityHint("Asks for confirmation before replacing the photo with initials.")
+                        .offset(x: 12, y: -12)
+                        .popover(isPresented: $confirmingPhotoRemoval, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+                            VStack(alignment: .leading, spacing: 16) {
+                                Text("Remove list photo?").font(.headline)
+                                Text("The photo will be replaced with the list’s initials for everyone on this list.")
+                                    .font(.subheadline)
+                                (dynamicTypeSize.isAccessibilitySize
+                                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                                 : AnyLayout(HStackLayout())) {
+                                    Button("Cancel", role: .cancel) { confirmingPhotoRemoval = false }
+                                    if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                                    Button("Remove photo", role: .destructive) {
+                                        confirmingPhotoRemoval = false
+                                        save(nil)
                                     }
-                                    .buttonStyle(.bordered)
                                 }
-                                .padding()
-                                .frame(idealWidth: 300, maxWidth: 340)
-                                .presentationCompactAdaptation(.popover)
+                                .buttonStyle(.bordered)
                             }
+                            .padding()
+                            .frame(idealWidth: 300, maxWidth: 340)
+                            .presentationCompactAdaptation(.popover)
                         }
                     }
-                (dynamicTypeSize.isAccessibilitySize
-                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-                 : AnyLayout(HStackLayout())) {
-                    photoControls
                 }
-                .buttonStyle(.borderless)
-                if saving { ProgressView("Saving list photo…").centeredProgressMessage() }
-                Divider()
-                    .padding(.horizontal, -16)
-                SharedListSummaryView(list: list)
+            (dynamicTypeSize.isAccessibilitySize
+             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+             : AnyLayout(HStackLayout(spacing: horizontal ? 24 : nil))) {
+                photoControls
             }
-            .frame(maxWidth: .infinity)
-            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-            .disabled(saving)
+            .buttonStyle(.borderless)
+            if saving { ProgressView("Saving list photo…").centeredProgressMessage() }
         }
+        .disabled(saving)
         .task(id: requestingCamera) {
             guard requestingCamera else { return }
             defer { requestingCamera = false }
@@ -191,15 +218,21 @@ struct SharedListPhotoSection: View {
 
     @ViewBuilder private var photoControls: some View {
         PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-            if dynamicTypeSize.isAccessibilitySize {
+            if horizontal {
+                Label("Choose", systemImage: "photo")
+                    .font(.subheadline)
+            } else if dynamicTypeSize.isAccessibilitySize {
                 Text("Choose Photo")
             } else {
                 Label("Choose Photo", systemImage: "photo")
             }
         }
-        if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 16) }
+        if !dynamicTypeSize.isAccessibilitySize && !horizontal { Spacer(minLength: 16) }
         Button { requestingCamera = true } label: {
-            if dynamicTypeSize.isAccessibilitySize {
+            if horizontal {
+                Label("Take", systemImage: "camera")
+                    .font(.subheadline)
+            } else if dynamicTypeSize.isAccessibilitySize {
                 Text("Take Photo")
             } else {
                 Label("Take Photo", systemImage: "camera")
@@ -227,6 +260,7 @@ struct SharedListSummaryView: View {
     @State private var catalogues: [Int: [RemoteEpisode]] = [:]
     @State private var loading = false
     @State private var failed = false
+    @State private var summaryLoadID: UUID?
 
     private func episodes(for programme: SharedProgramme) -> [RemoteEpisode]? {
         if let show = shows.first(where: { $0.traktID == programme.id }), show.catalogueUpdatedAt != nil {
@@ -270,21 +304,27 @@ struct SharedListSummaryView: View {
             } else if complete {
                 Text("^[\(remaining) episode](inflect: true) left to watch")
                     .font(.headline).foregroundStyle(Color.readableSecondary)
-                Label("Watched: \(duration(watchedMinutes, unknown: unknownWatched))", systemImage: "clock")
-                Label("Left to watch: \(duration(remainingMinutes, unknown: unknownRemaining))", systemImage: "hourglass")
+                Label {
+                    Text("Watched: \(duration(watchedMinutes, unknown: unknownWatched))")
+                } icon: {
+                    Image(systemName: "clock").foregroundStyle(.tint)
+                }
+                Label {
+                    Text("Left to watch: \(duration(remainingMinutes, unknown: unknownRemaining))")
+                } icon: {
+                    Image(systemName: "hourglass").foregroundStyle(.tint)
+                }
                 if unknownWatched + unknownRemaining > 0 {
                     Text("Some runtimes are unavailable; times include known runtimes only.")
                         .font(.caption).foregroundStyle(Color.readableSecondary)
                 }
-            } else if loading {
-                ProgressView("Loading summary…").centeredProgressMessage()
-            } else {
-                Text("Summary unavailable until episode details load.")
+            } else if failed && !loading {
+                Text("Couldn’t load the shared list summary.")
                     .foregroundStyle(Color.readableSecondary)
-                if failed {
-                    Button("Retry summary") { Task { await loadMissingEpisodes() } }
-                        .buttonStyle(.borderless)
-                }
+                Button("Retry summary") { Task { await loadMissingEpisodes() } }
+                    .buttonStyle(.borderless)
+            } else {
+                ProgressView("Loading list summary…").centeredProgressMessage()
             }
         }
         .font(.subheadline)
@@ -301,16 +341,37 @@ struct SharedListSummaryView: View {
     }
 
     private func loadMissingEpisodes() async {
+        guard !Task.isCancelled, programmes.contains(where: { episodes(for: $0) == nil }) else { return }
+        // A reappearing panel must be able to replace its cancelled load.
+        let loadID = UUID()
+        summaryLoadID = loadID
         loading = true
         failed = false
-        defer { loading = false }
+        defer {
+            if summaryLoadID == loadID {
+                loading = false
+                summaryLoadID = nil
+            }
+        }
+        // Restore all saved catalogues before making any network requests.
+        for programme in programmes where episodes(for: programme) == nil {
+            if let cached = await EpisodeCatalogueCache.read(programme.id) {
+                guard !Task.isCancelled, summaryLoadID == loadID else { return }
+                catalogues[programme.id] = cached.episodes
+            }
+        }
         for programme in programmes where episodes(for: programme) == nil {
             do {
+                try Task.checkCancellation()
                 let episodes = try await TraktService(auth: store.auth).episodes(showID: programme.id)
                 try Task.checkCancellation()
+                guard summaryLoadID == loadID else { return }
                 catalogues[programme.id] = episodes
             } catch is CancellationError { return }
-            catch { failed = true }
+            catch {
+                guard !Task.isCancelled, summaryLoadID == loadID else { return }
+                failed = true
+            }
         }
     }
 }

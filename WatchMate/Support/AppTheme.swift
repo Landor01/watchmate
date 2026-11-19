@@ -203,7 +203,55 @@ private struct WindowAppearanceUpdater: UIViewRepresentable {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var rememberedListSelection: Binding<UUID?>? = nil
+    @Entry var navigationRowID: UUID? = nil
+}
+
+/// Applies selection to the entire row, including controls outside its navigation link.
+struct HighlightedNavigationRow<Content: View>: View {
+    @Environment(\.rememberedListSelection) private var selection
+    @State private var rowID = UUID()
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .environment(\.navigationRowID, rowID)
+            .modifier(ProgrammeSelectionHighlight(isSelected: selection?.wrappedValue == rowID))
+    }
+}
+
+/// Remembers the most recently opened row within its owning list.
+struct SelectionNavigationLink<Destination: View, Label: View>: View {
+    @Environment(\.rememberedListSelection) private var selection
+    @Environment(\.navigationRowID) private var enclosingRowID
+    @State private var linkID = UUID()
+    private var rowID: UUID { enclosingRowID ?? linkID }
+    @ViewBuilder let destination: () -> Destination
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        NavigationLink {
+            destination()
+                .onChange(of: rowID, initial: true) { _, selectedID in
+                    selection?.wrappedValue = selectedID
+                }
+        } label: {
+            label()
+        }
+        .modifier(ProgrammeSelectionHighlight(isSelected: selection?.wrappedValue == rowID))
+    }
+}
+
+extension SelectionNavigationLink where Label == Text {
+    init(_ title: String, @ViewBuilder destination: @escaping () -> Destination) {
+        self.destination = destination
+        self.label = { Text(title) }
+    }
+}
+
 struct ThemedList<Content: View>: View {
+    @State private var selectedRowID: UUID?
     @AppStorage("appTheme") private var themeValue = AppTheme.system.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @ViewBuilder let content: Content
@@ -215,12 +263,14 @@ struct ThemedList<Content: View>: View {
                 ? Color(uiColor: .secondarySystemGroupedBackground)
                 : theme.tileColor(for: colorScheme))
         }
+        .environment(\.rememberedListSelection, $selectedRowID)
         .scrollContentBackground(.hidden)
         .background(theme.backgroundColor(for: colorScheme))
     }
 }
 
 struct ThemedForm<Content: View>: View {
+    @State private var selectedRowID: UUID?
     @AppStorage("appTheme") private var themeValue = AppTheme.system.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @ViewBuilder let content: Content
@@ -232,6 +282,7 @@ struct ThemedForm<Content: View>: View {
                 ? Color(uiColor: .secondarySystemGroupedBackground)
                 : theme.tileColor(for: colorScheme))
         }
+        .environment(\.rememberedListSelection, $selectedRowID)
         .scrollContentBackground(.hidden)
         .background(theme.backgroundColor(for: colorScheme))
     }

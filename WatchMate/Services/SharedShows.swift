@@ -44,6 +44,13 @@ final class SharedShows {
     let container = CKContainer(identifier: "iCloud.net.andrewroland.WatchMate")
     private(set) var lists: [HouseholdList] = [] {
         didSet {
+            let removedIDs = Set(oldValue.map(\.id)).subtracting(lists.map(\.id))
+            if !removedIDs.isEmpty, let accountID {
+                reviewedOffers = reviewedOffers.filter { offer in
+                    !removedIDs.contains { offer.hasPrefix($0 + ":") }
+                }
+                UserDefaults.standard.set(Array(reviewedOffers), forKey: "sharedHistoryReviewed:" + accountID)
+            }
             if Self.listNames(in: oldValue) != widgetListNames { onMembershipChanged?() }
             onProgressChanged?()
         }
@@ -385,6 +392,37 @@ final class SharedShows {
         let saved = try await database.save(header)
         remember(saved, shared: false, session: session)
         await refresh()
+    }
+
+    func delete(_ list: HouseholdList) async throws {
+        guard !isDemo, accountID != nil else { return }
+        let session = generation
+        let database = database(for: list)
+        if list.shared {
+            // Participants leave the share without deleting the owner's records.
+            let shareID = CKRecord.ID(recordName: CKRecordNameZoneWideShare, zoneID: list.zoneID)
+            _ = try await database.deleteRecord(withID: shareID)
+        } else {
+            _ = try await database.deleteRecordZone(withID: list.zoneID)
+        }
+        guard session == generation else { throw CancellationError() }
+        // Invalidate in-flight refresh results so they cannot restore the deleted list.
+        cacheRevision += 1
+        cache?.zones.removeValue(forKey: SharedZoneCache.key(zoneID: list.zoneID, shared: list.shared))
+        lists.removeAll { $0.id == list.id }
+        lastSuccessfulRefresh = nil
+        if loading { refreshRequested = true }
+        if let accountID {
+            do { try cache?.save(accountID: accountID) }
+            catch {
+                // Never leave the removed list's progress in a stale launch cache.
+                // Other lists remain in memory and will be cached again on refresh.
+                let url = SharedShowsCache.url(accountID: accountID)
+                if FileManager.default.fileExists(atPath: url.path) {
+                    try FileManager.default.removeItem(at: url)
+                }
+            }
+        }
     }
 
     func setPhoto(_ image: UIImage?, for list: HouseholdList) async throws {

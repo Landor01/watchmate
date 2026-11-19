@@ -28,7 +28,7 @@ struct SearchView: View {
                     Text("No shows found.")
                 }
                 ForEach(results) { show in
-                    NavigationLink {
+                    SelectionNavigationLink {
                         if let saved = followedShows.first(where: { $0.traktID == show.id && !store.settings.hiddenShowIDs.contains($0.traktID) }) {
                             ShowDetailView(show: saved)
                         } else {
