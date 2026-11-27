@@ -25,7 +25,6 @@ struct SharedProgrammeView: View {
     @State private var removing = false
     @State private var removeConfirmation = false
     @State private var presentedSheet: ProgrammeSheet?
-    @State private var showingHistoryInfo = false
     @State private var message: String?
     @State private var offered = false
     @State private var completedSeasonsExpanded = false
@@ -70,6 +69,7 @@ struct SharedProgrammeView: View {
                         presentedSheet = .notes(programme, list)
                     }
                 }
+                ManualShowSchedulesSection(show: programme.show, listID: listID)
                 if loading { ProgressView("Loading episodes…").centeredProgressMessage() }
                 if let message { Text(message).foregroundStyle(Color.readableSecondary) }
                 if !loading && episodes.isEmpty {
@@ -135,23 +135,6 @@ struct SharedProgrammeView: View {
                         .disabled(working || removing)
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    if !store.settings.demoMode {
-                        Button("Match my progress to shared progress", systemImage: "arrow.triangle.2.circlepath") {
-                            if let programme { presentedSheet = .history(programme) }
-                        }
-                    }
-                    Button("About shared progress", systemImage: "info.circle") { showingHistoryInfo = true }
-                } label: { Image(systemName: "ellipsis.circle") }
-                .accessibilityLabel("Programme actions")
-                .disabled(working || store.busy || programme == nil)
-            }
-        }
-        .alert("Shared viewing history", isPresented: $showingHistoryInfo) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("When Shared shows update Trakt history is on in Settings, marking episodes watched or unwatched also updates your Trakt account and matching shared lists. When off, shared progress stays separate. Skips belong to this list. Match my progress to shared progress replaces your personal progress with this list’s progress after you review and confirm the changes.")
         }
         .confirmationDialog("Remove programme for everyone?", isPresented: $removeConfirmation, titleVisibility: .visible) {
             Button("Remove from Shared List", role: .destructive) { removeProgramme() }
@@ -348,7 +331,6 @@ private struct SharedProgrammeSummary: View {
     let providers: [Provider]?
     let overview: String
     var imdbURL: URL? = nil
-    @State private var showingTimeInfo = false
 
     var body: some View {
         Section {
@@ -370,14 +352,6 @@ private struct SharedProgrammeSummary: View {
                 }
                 .font(.subheadline)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Button {
-                    showingTimeInfo = true
-                } label: {
-                    Image(systemName: "info.circle")
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("About viewing time totals")
             }
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
@@ -389,15 +363,6 @@ private struct SharedProgrammeSummary: View {
                 Link(destination: imdbURL) {
                     Label("View show on IMDb", systemImage: "arrow.up.right.square")
                 }
-            }
-        }
-        .alert("Viewing time totals", isPresented: $showingTimeInfo) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            if progress.unknownWatchedRuntimes + progress.unknownRemainingRuntimes > 0 {
-                Text("Time left covers aired episodes, excluding skipped episodes. Totals follow your Specials setting. Some episode runtimes are unavailable; time totals include known runtimes only.")
-            } else {
-                Text("Time left covers aired episodes, excluding skipped episodes. Totals follow your Specials setting.")
             }
         }
     }

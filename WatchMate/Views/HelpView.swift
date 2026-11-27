@@ -5,10 +5,12 @@ struct HelpView: View {
         ThemedList {
             HelpGettingStartedSection()
             HelpShowsSection()
+            HelpManualEntriesSection()
             HelpProgressSection()
             HelpSharedShowsSection()
             HelpWidgetsSection()
             HelpSettingsSection()
+            HelpInformationSection()
             HelpTroubleshootingSection()
         }
         .navigationTitle("Help")
@@ -35,16 +37,37 @@ private struct HelpShowsSection: View {
             HelpRow(icon: "play.circle", title: "Up Next",
                     description: "See the next aired, unwatched episode from My Shows and your shared lists, grouped by shared list. Watched and skipped episodes are left out. Episode counts and viewing-time totals help you see how much you have to catch up on; time totals use known runtimes.")
             HelpRow(icon: "calendar", title: "Coming Soon",
-                    description: "Use the Calendar and List toolbar buttons to switch displays. Select a date in the calendar, move between months or tap Today. The list shows episodes scheduled for the next 30 days. Both displays include My Shows and shared lists, leaving out watched and skipped episodes.")
+                    description: "Use the Calendar and List toolbar buttons to switch displays. Select a date in the calendar, move between months or tap Today. The list shows episodes scheduled for the next 30 days. Both displays include My Shows, shared lists and your manual release dates, leaving out watched and skipped episodes.")
             HelpRow(icon: "tv", title: "My Shows",
                     description: "Browse the programmes you follow and tap one to see its seasons and episodes. Removing a show from My Shows does not delete your Trakt history or watchlist.")
             HelpRow(icon: "rectangle.split.2x1", title: "Use iPhone Duo in Landscape",
                     description: "Open Coming Soon in Calendar mode and turn iPhone Duo to landscape. When there is enough room, the calendar appears beside the selected day’s episodes. With the device partially open, the panels sit either side of the fold. Open it flat and the calendar becomes narrower, giving the episode list more room. In My Shows, browse your list beside programme details. Use Expand show details to give the details more space, then Show My Shows list to bring the list back. These controls use the sidebar icon.")
             HelpRow(icon: "magnifyingglass", title: "Add a Programme",
-                    description: "Tap + in My Shows and search by title. Tap a result to explore its details, or tap Add to follow it. Search requires a connected Trakt account.")
-            Text("Air dates come from Trakt and may differ from release dates on your local streaming services.")
+                    description: "Tap + in My Shows. The TV shows / Movies selector and search field appear at the top, ready for typing. Results appear below. Choose Add placeholder below the search field to enter your own title and dates. For TV shows, tap a result to explore its details or tap Add to follow it. For movies, tap a result to set a release date and save it to your calendar. Search requires a connected Trakt account.")
+            Text("Catalogue air dates come from Trakt and may differ from release dates on your local streaming services. Manual schedules use the dates you enter unless you choose Use Trakt date.")
                 .font(.footnote)
                 .foregroundStyle(Color.readableSecondary)
+        }
+    }
+}
+
+private struct HelpManualEntriesSection: View {
+    var body: some View {
+        Section("Placeholders and Release Dates") {
+            HelpRow(icon: "calendar.badge.plus", title: "Add a Date You Heard About",
+                    description: "In Coming Soon, select a calendar day and tap the + toolbar button (Add show or movie). Choose TV shows or Movies, then search for an existing title or choose Add a placeholder. Enter a title, add notes or the source of the date, set the schedule and tap Save. You can also add placeholders from My Shows search or a shared list. Existing show details offer Add a missing season or release date.")
+            HelpRow(icon: "repeat", title: "Create an Episode Schedule",
+                    description: "Choose the first release date, season, starting episode and episode count. Repeat daily, weekly, every two weeks or release all episodes on the same day. Edit individual dates later if plans change. Movies have a single release date.")
+            HelpRow(icon: "magnifyingglass", title: "Review and Match on Trakt",
+                    description: "Tap the calendar-and-clock toolbar button (Review placeholders) in Coming Soon, or choose Review placeholders in the Placeholders section of My Shows or a shared list. Each section lists only the placeholders belonging there; Review placeholders shows all personal and shared entries. Check all on Trakt checks personal and shared entries; open one entry for Check Trakt now. To opt into daily checks while WatchMate is active, turn on Check Trakt automatically in Edit dates and details. Use Find on Trakt or Review Trakt match to choose the correct title and year. Show episodes match by season and episode number; episodes still missing from Trakt remain manual.")
+            HelpRow(icon: "calendar", title: "Keep Control of Your Dates",
+                    description: "Open a manual entry and choose Edit dates and details to change individual dates or notes. Your dates remain in the calendar when Trakt supplies different ones; enable Use Trakt date separately for each release if you want to adopt them. Travelling does not move manual dates to another calendar day.")
+            HelpRow(icon: "checkmark.circle", title: "Keep Your Watched Progress",
+                    description: "Mark releases watched manually until a Trakt match exists. After linking, choose Copy watched progress to my Trakt history to transfer earlier watches. New matched watches update Trakt when connected. Shared actions respect Shared shows update Trakt history; copying progress is an explicit choice for your own account.")
+            HelpRow(icon: "person.2", title: "Share a Placeholder",
+                    description: "Tap + in a shared list, then choose Add placeholder below the explanatory text and above Move from My Shows. You can also open a personal placeholder and choose Move to a shared list. Moving preserves its schedule and watched progress and removes it from My Shows. Shared entries appear only in their lists; when removed from their last shared list, they return to My Shows. Editing or removing a shared entry affects everyone in that list. Sharing requires iCloud and an internet connection.")
+            HelpRow(icon: "sparkles", title: "Try It in Demo Mode",
+                    description: "Demo mode includes a ten-episode show, an unconfirmed future season, a movie and shared placeholders. Try matching or changing progress without contacting Trakt or changing your real library.")
         }
     }
 }
@@ -72,11 +95,11 @@ private struct HelpSharedShowsSection: View {
             HelpRow(icon: "person.3", title: "Different Lists for Different People",
                     description: "Create as many lists as you need, each with its own invited people. A programme can appear in more than one list, with separate progress in each. Everyone uses their own Trakt account.")
             HelpRow(icon: "plus.circle", title: "Add or Move Programmes",
-                    description: "Choose Add programmes from a list’s three-dot menu to search or select from My Shows. You can also touch and hold a programme in My Shows and choose Move to Shared Shows. The programme moves out of My Shows and shares your current watched progress across all seasons. Your personal Trakt history is kept.")
+                    description: "Tap + in a shared list to search or select from Move from My Shows. You can also touch and hold a programme in My Shows and choose Move to Shared Shows. The programme moves out of My Shows and shares your current watched progress across all seasons. Your personal Trakt history is kept.")
             HelpRow(icon: "checkmark.circle", title: "Track Episodes Together",
                     description: "Open a shared programme to browse collapsible seasons and episode artwork. Mark or skip individual episodes, or use the season buttons to update a whole season. Completed seasons appear at the end. The totals show episodes watched together, known time watched and time left for aired, unwatched, unskipped episodes.")
             HelpRow(icon: "arrow.triangle.2.circlepath", title: "Choose Whether to Sync Your History",
-                    description: "Shared episode actions update the list’s progress. By default, marking episodes watched or unwatched also updates your own Trakt history. Turn off Shared shows update Trakt history in Settings to keep your history separate. Watched changes also update matching programmes in your other shared lists when this setting is on; skips stay in their own list. Other participants’ Trakt histories are not changed by your actions. When new programmes arrive, use the viewing-history review to keep your history or review a sync. You can also choose Match my progress to shared progress from a shared programme’s three-dot menu.")
+                    description: "Shared episode actions update the list’s progress. By default, marking episodes watched or unwatched also updates your own Trakt history. Turn off Shared shows update Trakt history in Settings to keep your history separate. Watched changes also update matching programmes in your other shared lists when this setting is on; skips stay in their own list. Other participants’ Trakt histories are not changed by your actions. When new programmes arrive, use the viewing-history review to keep your history or review a sync. You can also choose Match my progress to shared progress at the top of the shared list.")
             HelpRow(icon: "exclamationmark.triangle", title: "Syncing Replaces Existing Progress",
                     description: "Syncing overwrites your Trakt progress for that programme to match the shared progress across all seasons and specials. Episodes you have watched beyond that progress become unwatched, and their Trakt history, including repeat watches, is removed. Review the watched and unwatched counts before confirming. This cannot be automatically undone.")
             HelpRow(icon: "hourglass", title: "Allow Time for History Sync",
@@ -112,14 +135,33 @@ private struct HelpWidgetsSection: View {
 private struct HelpSettingsSection: View {
     var body: some View {
         Section("Make WatchMate Yours") {
+            HelpRow(icon: "gearshape", title: "Find Settings",
+                    description: "Settings is the last tab, after Shared Shows. It uses your profile photo when one is set, or a cog otherwise. Open Help for explanations of dates, streaming availability and progress in the Dates, Availability and Progress section.")
             HelpRow(icon: "play.tv", title: "Streaming Services",
                     description: "Choose your region and streaming services in Settings. Enable Highlight available services to show your selected services in the highlight colour while keeping all other services visible. Listings come from TMDB and JustWatch and apply to the whole series.")
             HelpRow(icon: "bell", title: "Air-Day Reminders",
-                    description: "Enable reminders for a programme to receive notifications on scheduled air dates. Allow notifications on each device where you want reminders.")
+                    description: "Enable reminders for a programme to receive notifications on its catalogue air dates. Allow notifications on each device where you want reminders. Manual release dates appear in Coming Soon; adding a manual schedule does not create notification alerts.")
             HelpRow(icon: "paintpalette", title: "Appearance",
                     description: "Use Settings to choose a theme and light, dark or system appearance. Add a profile photo from your photo library or camera.")
             HelpRow(icon: "icloud", title: "Sync Between Devices",
                     description: "Use the same Apple Account and Trakt account on each device. WatchMate syncs followed and hidden shows, skips, reminder choices, viewing preferences and your profile photo through private iCloud storage. Viewing history syncs through Trakt.")
+        }
+    }
+}
+
+private struct HelpInformationSection: View {
+    var body: some View {
+        Section("Dates, Availability and Progress") {
+            HelpRow(icon: "calendar", title: "Air Dates and Local Releases",
+                    description: "Catalogue air dates come from Trakt. Dates can change and may differ from release dates on your local streaming services. Manual schedules keep your chosen dates until you select Use Trakt date.")
+            HelpRow(icon: "play.tv", title: "Streaming Availability",
+                    description: "Streaming availability is powered by JustWatch, with listings supplied through TMDB for your selected region. Listings apply to the whole series, not individual episodes. Check your streaming service to confirm that a particular episode is available.")
+            HelpRow(icon: "clock", title: "Viewing Time Totals",
+                    description: "Time left covers aired, unwatched episodes and excludes skipped episodes. Totals follow your Include Specials setting and use known episode runtimes only. Missing runtimes are not estimated, so totals may be incomplete.")
+            HelpRow(icon: "person.2", title: "Shared Progress and Trakt History",
+                    description: "Shared lists track group progress while everyone keeps their own Trakt account. When Shared shows update Trakt history is on in Settings, marking shared episodes watched or unwatched updates your own Trakt history and matching programmes in your other shared lists. When it is off, shared progress stays separate. Skips stay in their own list. Your actions do not change other participants’ Trakt histories.")
+            HelpRow(icon: "arrow.triangle.2.circlepath", title: "Matching Your Progress",
+                    description: "Match my progress to shared progress replaces your personal Trakt progress with the list’s progress after you review and confirm. Episodes watched beyond the shared progress become unwatched, and their history, including repeat watches, is removed. This cannot be automatically undone.")
         }
     }
 }
@@ -178,6 +220,10 @@ private struct HelpRow: View {
     PreviewHost { data in
         List { HelpShowsSection() }
     }
+}
+
+#Preview("Manual schedules help") {
+    NavigationStack { List { HelpManualEntriesSection() } }
 }
 
 #Preview("HelpProgressSection") {

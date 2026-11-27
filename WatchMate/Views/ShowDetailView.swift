@@ -5,7 +5,6 @@ struct ShowDetailView: View {
     @Environment(AppStore.self) private var store
     let show: Show
     @State private var hideConfirmation = false
-    @State private var showingStreamingInfo = false
     @Environment(\.dismiss) private var dismiss
     @State private var seasonPosters: [Int: String] = [:]
     @State private var selectedEpisode: Episode?
@@ -52,14 +51,6 @@ struct ShowDetailView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Button {
-                        showingStreamingInfo = true
-                    } label: {
-                        Image(systemName: "info.circle")
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("About streaming availability")
                 }
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
@@ -89,6 +80,8 @@ struct ShowDetailView: View {
                 }
             }
             ShowNotesSection(show: show)
+            ManualShowSchedulesSection(show: RemoteShow(title: show.title, year: nil,
+                ids: IDs(trakt: show.traktID, tmdb: show.tmdbID)))
             if groups.ready.isEmpty && groups.upcoming.isEmpty && groups.completed.isEmpty {
                 Text("Episode details haven't loaded. Pull to refresh to try again.").foregroundStyle(Color.readableSecondary)
             }
@@ -128,11 +121,6 @@ struct ShowDetailView: View {
                     .font(.caption).foregroundStyle(Color.readableSecondary)
             }
         }.navigationTitle(show.title).navigationBarTitleDisplayMode(.inline)
-            .alert("Streaming availability", isPresented: $showingStreamingInfo) {
-                Button("OK", role: .cancel) { }
-            } message: {
-                Text("Streaming availability powered by JustWatch. Listings are for the series, not individual episodes.")
-            }
             .navigationDestination(item: $selectedEpisode) { episode in
                 EpisodeDetailView(episode: episode)
             }

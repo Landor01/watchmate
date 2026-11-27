@@ -10,36 +10,21 @@ struct WhatsNewView: View {
 
     // Release highlights. Give each feature a unique, stable ID when updating future releases.
     static let defaultItems: [Item] = [
-        Item(
-            id: "clearer-list-selection",
-            systemImage: "list.bullet.rectangle",
-            title: "Keep your place",
-            detail: "Selected rows now have a full-row highlight in My Shows, Shared Shows, Up Next and Coming Soon. In portrait, the highlight stays when you return from details, so it’s easy to see where you left off."
-        ),
-        Item(
-            id: "adaptive-programme-layouts",
-            systemImage: "rectangle.split.2x1",
-            title: "More room for your shows",
-            detail: "My Shows and shared list contents display programmes alongside their details in landscape on iPad and an open iPhone Duo, starting with the first programme. Portrait and closed Duo layouts stay in a single column, with clearer row arrows and section headings."
-        ),
-        Item(
-            id: "pinned-viewing-summaries",
-            systemImage: "pin",
-            title: "Useful details stay in view",
-            detail: "The Up Next summary stays at the top as you scroll. Shared list information stays above programme details in two-column layouts, and Coming Soon shows a floating date when the calendar scrolls out of view."
-        ),
-        Item(
-            id: "delete-or-leave-shared-lists",
-            systemImage: "person.2.slash",
-            title: "Delete or leave shared lists",
-            detail: "Swipe to delete a list you own or leave one shared with you. Deleting removes the list and its shared history for everyone; leaving keeps it for the other participants. Both ask for confirmation and keep everyone’s personal Trakt history."
-        ),
-        Item(
-            id: "separate-shared-list-toolbar-actions",
-            systemImage: "person.badge.plus",
-            title: "Simpler shared list controls",
-            detail: "Separate Add programme and Manage people buttons make it easier to choose what to watch and who to watch with."
-        )
+        Item(id: "manual-release-schedules", systemImage: "calendar.badge.plus",
+             title: "Add your own release dates",
+             detail: "In Coming Soon, tap + to add a show or movie. Search for a title or add a placeholder for a new show, missing season or movie. Plan daily, weekly or fortnightly episodes, or a whole season arriving on one day."),
+        Item(id: "placeholder-trakt-review", systemImage: "magnifyingglass",
+             title: "Find the match when it arrives",
+             detail: "Open Review placeholders from the Placeholders section in My Shows or a shared list, or from the calendar-and-clock button in Coming Soon. Review all personal and shared schedules and choose Check all on Trakt. Enable Check Trakt automatically for daily checks while the app is active. Review possible matches yourself; your dates stay in place until you choose Use Trakt date."),
+        Item(id: "manual-shared-progress", systemImage: "person.2",
+             title: "Track placeholders together",
+             detail: "Move placeholders from My Shows to a shared list with their schedule and progress intact. They return to My Shows when removed from their last shared list. Copy watched progress to Trakt once the episodes have matches."),
+        Item(id: "show-and-movie-search", systemImage: "magnifyingglass",
+             title: "Search shows and movies",
+             detail: "Tap + in My Shows to start typing. Choose TV shows or Movies above the search field, browse results below, or choose Add placeholder to enter your own release dates."),
+        Item(id: "settings-tab-and-help", systemImage: "gearshape",
+             title: "Settings has its own tab",
+             detail: "Find Settings after Shared Shows, with your profile photo or a cog as its icon. Coming Soon keeps its view and calendar actions at the top. Explanations of dates, availability and progress are together in Help.")
     ]
 
     static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -55,7 +40,7 @@ struct WhatsNewView: View {
     let version: String
     var items: [Item] = Self.defaultItems
     var navigationTitle: LocalizedStringResource = "What’s New"
-    var introduction: LocalizedStringResource = "Keep your place with clearer selection highlights, layouts that adapt to your screen, and viewing summaries that stay in sight. Shared lists are easier to manage too."
+    var introduction: LocalizedStringResource = "Your calendar can now include the shows, seasons and movies you hear about before their dates reach Trakt."
     var footerText: LocalizedStringResource = "Thanks for using WatchMate!"
     var dismissButtonTitle: LocalizedStringResource = "Continue"
     let onDismiss: () -> Void

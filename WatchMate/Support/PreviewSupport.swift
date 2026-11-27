@@ -78,6 +78,7 @@ final class PreviewData {
         episode = next
         for show in shows { show.catalogueUpdatedAt = DemoLibrary.calendarDate }
         store = AppStore(context: container.mainContext, settings: Settings())
+        store.manualLibrary.activate(scope: "demo")
         store.providerOptions = PreviewEnvironment.providers
         tips = TipStore()
         programme = SharedProgramme(
@@ -88,7 +89,7 @@ final class PreviewData {
                                                      number: episode.number, watchedAt: $0) }
             })
         list = HouseholdList(zoneID: CKRecordZone.ID(zoneName: "preview", ownerName: CKCurrentUserDefaultName),
-                             name: "Friday night TV", shared: false, programmes: [programme])
+                             name: "Friday night TV", shared: false, programmes: [programme], manualProgrammes: [ManualDemoData.shared()])
         let historyList = list
         historyOffers = shows.sorted { $0.title < $1.title }.prefix(3).map { show in
             let sharedProgramme = SharedProgramme(

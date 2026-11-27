@@ -28,6 +28,12 @@
 		C32493243088D82800C1848C /* DemoLibrary.json in Resources */ = {isa = PBXBuildFile; fileRef = C32493233088D82800C1848C /* DemoLibrary.json */; };
 		C32493263088D87000C1848C /* DemoLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C32493253088D87000C1848C /* DemoLibraryTests.swift */; };
 		C32493283089218100C1848C /* PreviewSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C32493273089218100C1848C /* PreviewSupport.swift */; };
+		C32BEFB630B1AFE400E78303 /* ManualProgramme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C32BEFB530B1AFE400E78303 /* ManualProgramme.swift */; };
+		C32BEFB830B1B01500E78303 /* ManualLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = C32BEFB730B1B01500E78303 /* ManualLibrary.swift */; };
+		C32BEFBA30B1B09500E78303 /* ManualProgrammeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C32BEFB930B1B09500E78303 /* ManualProgrammeViews.swift */; };
+		C32BEFBC30B1B0CF00E78303 /* ManualAddView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C32BEFBB30B1B0CF00E78303 /* ManualAddView.swift */; };
+		C32BEFBE30B1B15300E78303 /* ManualDemoData.swift in Sources */ = {isa = PBXBuildFile; fileRef = C32BEFBD30B1B15300E78303 /* ManualDemoData.swift */; };
+		C32BEFC030B1B1BD00E78303 /* ManualProgrammeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C32BEFBF30B1B1BD00E78303 /* ManualProgrammeTests.swift */; };
 		C34073EB307A217200957700 /* HTTP.swift in Sources */ = {isa = PBXBuildFile; fileRef = C34073DC307A217200957700 /* HTTP.swift */; };
 		C34073EC307A217200957700 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = C34073E2307A217200957700 /* Keychain.swift */; };
 		C34073ED307A217200957700 /* TraktService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C34073E0307A217200957700 /* TraktService.swift */; };
@@ -131,6 +137,12 @@
 		C32493233088D82800C1848C /* DemoLibrary.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = DemoLibrary.json; sourceTree = "<group>"; };
 		C32493253088D87000C1848C /* DemoLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoLibraryTests.swift; sourceTree = "<group>"; };
 		C32493273089218100C1848C /* PreviewSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewSupport.swift; sourceTree = "<group>"; };
+		C32BEFB530B1AFE400E78303 /* ManualProgramme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualProgramme.swift; sourceTree = "<group>"; };
+		C32BEFB730B1B01500E78303 /* ManualLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualLibrary.swift; sourceTree = "<group>"; };
+		C32BEFB930B1B09500E78303 /* ManualProgrammeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualProgrammeViews.swift; sourceTree = "<group>"; };
+		C32BEFBB30B1B0CF00E78303 /* ManualAddView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualAddView.swift; sourceTree = "<group>"; };
+		C32BEFBD30B1B15300E78303 /* ManualDemoData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualDemoData.swift; sourceTree = "<group>"; };
+		C32BEFBF30B1B1BD00E78303 /* ManualProgrammeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualProgrammeTests.swift; sourceTree = "<group>"; };
 		C34073D9307A217200957700 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		C34073DB307A217200957700 /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
 		C34073DC307A217200957700 /* HTTP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTTP.swift; sourceTree = "<group>"; };
@@ -258,6 +270,7 @@
 				C3BF9C4830954DBB004333B1 /* CatalogueRequestTests.swift */,
 				C3BF9C4C30954E10004333B1 /* SharedZoneBatchFetchTests.swift */,
 				C3BF9C523095E670004333B1 /* RefreshPolicyTests.swift */,
+				C32BEFBF30B1B1BD00E78303 /* ManualProgrammeTests.swift */,
 			);
 			path = WatchMateTests;
 			sourceTree = "<group>";
@@ -269,6 +282,7 @@
 				C324931530860BA700C1848C /* SharedProgrammeProgress.swift */,
 				C3BF9C4630950612004333B1 /* SharedDiscovery.swift */,
 				C3BF9C4E3095E5AC004333B1 /* RefreshPolicy.swift */,
+				C32BEFB530B1AFE400E78303 /* ManualProgramme.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -291,6 +305,7 @@
 				C324931B3086516D00C1848C /* SharedShowsCache.swift */,
 				C3BF9C4A30954DD3004333B1 /* SharedZoneBatchFetch.swift */,
 				C3BF9C503095E5CB004333B1 /* EpisodeCatalogueCache.swift */,
+				C32BEFB730B1B01500E78303 /* ManualLibrary.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -306,6 +321,7 @@
 				C32493213088D82700C1848C /* DemoLibrary.swift */,
 				C32493233088D82800C1848C /* DemoLibrary.json */,
 				C32493273089218100C1848C /* PreviewSupport.swift */,
+				C32BEFBD30B1B15300E78303 /* ManualDemoData.swift */,
 			);
 			path = Support;
 			sourceTree = "<group>";
@@ -333,6 +349,8 @@
 				C32493133086094300C1848C /* SharedListPhotoSection.swift */,
 				C324931730860C2600C1848C /* SharedProgrammeView.swift */,
 				C31A9B2430AB1C0600C972ED /* EpisodeDetailComponents.swift */,
+				C32BEFB930B1B09500E78303 /* ManualProgrammeViews.swift */,
+				C32BEFBB30B1B0CF00E78303 /* ManualAddView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -535,6 +553,7 @@
 				C34073ED307A217200957700 /* TraktService.swift in Sources */,
 				C31A9B2530AB1C0600C972ED /* EpisodeDetailComponents.swift in Sources */,
 				C39EB3B73081F185005923E9 /* WidgetShared.swift in Sources */,
+				C32BEFBC30B1B0CF00E78303 /* ManualAddView.swift in Sources */,
 				C39EB388307FB83C005923E9 /* ProfilePhotoSection.swift in Sources */,
 				C324930E308604C400C1848C /* SharedInvitations.swift in Sources */,
 				C34073EE307A217200957700 /* SearchView.swift in Sources */,
@@ -549,7 +568,11 @@
 				C39EB3BD3081F26D005923E9 /* HelpView.swift in Sources */,
 				C324930C308604C400C1848C /* SharedHistoryImport.swift in Sources */,
 				C39EB3943080FBF8005923E9 /* WhatsNewView.swift in Sources */,
+				C32BEFBA30B1B09500E78303 /* ManualProgrammeViews.swift in Sources */,
 				C39EB39830810E86005923E9 /* StreamingServicesView.swift in Sources */,
+				C32BEFB830B1B01500E78303 /* ManualLibrary.swift in Sources */,
+				C32BEFB630B1AFE400E78303 /* ManualProgramme.swift in Sources */,
+				C32BEFBE30B1B15300E78303 /* ManualDemoData.swift in Sources */,
 				C32493203087B9D200C1848C /* AppStoreScreenshotSupport.swift in Sources */,
 				C39EB38A307FBD15005923E9 /* ComingSoonView.swift in Sources */,
 				C3407486307E450600957700 /* EpisodeDetailView.swift in Sources */,
@@ -589,6 +612,7 @@
 				C32493263088D87000C1848C /* DemoLibraryTests.swift in Sources */,
 				C3BF9C4D30954E10004333B1 /* SharedZoneBatchFetchTests.swift in Sources */,
 				C324931A30860C6600C1848C /* SharedProgrammeProgressTests.swift in Sources */,
+				C32BEFC030B1B1BD00E78303 /* ManualProgrammeTests.swift in Sources */,
 				C3BF9C4930954DBB004333B1 /* CatalogueRequestTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -636,7 +660,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.3;
+				MARKETING_VERSION = 1.4;
 				PRODUCT_BUNDLE_IDENTIFIER = net.andrewroland.WatchMate;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -762,7 +786,7 @@
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.3;
+				MARKETING_VERSION = 1.4;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = net.andrewroland.WatchMate.WatchMateWidget;
@@ -819,7 +843,7 @@
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.3;
+				MARKETING_VERSION = 1.4;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = net.andrewroland.WatchMate.WatchMateWidget;
@@ -907,7 +931,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.3;
+				MARKETING_VERSION = 1.4;
 				PRODUCT_BUNDLE_IDENTIFIER = net.andrewroland.WatchMate;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;

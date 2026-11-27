@@ -181,6 +181,21 @@ private struct ProfilePhotoSelection: Identifiable {
 }
 
 struct ProfilePhotoView: View {
+    // Tab bars need a pre-sized image; view clipping and resizing aren't preserved.
+    static func tabImage(from image: UIImage) -> Image {
+        let size = CGSize(width: 28, height: 28)
+        let icon = UIGraphicsImageRenderer(size: size).image { _ in
+            UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).addClip()
+            let scale = max(size.width / image.size.width, size.height / image.size.height)
+            let scaledSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            image.draw(in: CGRect(
+                x: (size.width - scaledSize.width) / 2,
+                y: (size.height - scaledSize.height) / 2,
+                width: scaledSize.width, height: scaledSize.height))
+        }
+        return Image(uiImage: icon.withRenderingMode(.alwaysOriginal)).renderingMode(.original)
+    }
+
     let image: UIImage?
     let size: CGFloat
 

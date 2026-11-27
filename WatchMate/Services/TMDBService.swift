@@ -49,6 +49,12 @@ final class TMDBService: CatalogueService {
         }
     }
 
+    func manualPoster(tmdbID: Int, kind: ManualMediaKind) async throws -> String? {
+        if kind == .show { return try await posterPath(tmdbID: tmdbID) }
+        struct Movie: Decodable, Sendable { let posterPath: String? }
+        return try await get("movie/\(tmdbID)", type: Movie.self).posterPath
+    }
+
     func posterPath(tmdbID: Int) async throws -> String? {
         let details = try await showDetails(tmdbID: tmdbID)
         return details.posterPath

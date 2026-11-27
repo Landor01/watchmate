@@ -33,12 +33,13 @@ struct SharedShowsView: View {
                 }
                 if !store.settings.demoMode && store.sharedShows.lists.contains(where: { !$0.programmes.isEmpty }) {
                     Section {
-                        SelectionNavigationLink("Match my progress to shared progress") {
+                        SelectionNavigationLink {
                             SharedHistoryImportView(programmes: store.sharedShows.lists.flatMap(\.programmes))
+                        } label: {
+                            Text("Match my progress to shared progress")
+                                .foregroundStyle(.tint)
                         }
                         .disabled(store.busy)
-                    } footer: {
-                        Text("Review changes to your Trakt viewing history to match all shared lists. Pull to refresh retrieves the latest shared progress.")
                     }
                 }
                 if !store.sharedShows.historyOffers.isEmpty {
@@ -53,7 +54,7 @@ struct SharedShowsView: View {
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading) {
                                 Text(list.name).font(.headline)
-                                Text("\(list.programmes.count) programmes").font(.caption).foregroundStyle(Color.readableSecondary)
+                                Text("\(list.programmes.count + list.manualProgrammes.count) programmes").font(.caption).foregroundStyle(Color.readableSecondary)
                             }
                             Spacer(minLength: 8)
                             Image(systemName: "chevron.right")
@@ -187,12 +188,12 @@ struct HouseholdListDetailView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 if columnVisibility == .detailOnly && usesTwoColumns {
                     HStack {
-                        Spacer()
                         Button("Show shared programme list", systemImage: "sidebar.left") {
                             columnVisibility = .all
                         }
                         .labelStyle(.iconOnly)
                         .frame(minWidth: 44, minHeight: 44)
+                        Spacer()
                     }
                     .padding(.horizontal)
                     .background(.bar)
@@ -286,15 +287,17 @@ private struct HouseholdListView: View {
                 }
                 if !store.settings.demoMode && !list.programmes.isEmpty {
                     Section {
-                        SelectionNavigationLink("Match my progress to shared progress") {
+                        SelectionNavigationLink {
                             SharedHistoryImportView(programmes: list.programmes)
+                        } label: {
+                            Text("Match my progress to shared progress")
+                                .foregroundStyle(.tint)
                         }
                         .disabled(store.busy)
-                    } footer: {
-                        Text("Review changes to your Trakt viewing history to match this shared list. Pull to refresh retrieves the latest shared progress.")
                     }
                 }
-                if list.programmes.isEmpty {
+                ManualEntriesSection(entries: list.manualProgrammes, listID: list.id)
+                if list.programmes.isEmpty && list.manualProgrammes.isEmpty {
                     Text("Add programmes from My Shows or search for something new.")
                 }
                 let groups = programmeGroups(in: list)
@@ -567,7 +570,7 @@ private struct MoveSharedProgrammeView: View {
                     destination = nil
                     confirming = true
                 }
-                Text("Keep your personal Trakt history. To use the shared progress instead, choose Match my progress to shared progress from the programme’s menu before moving it.")
+                Text("Keep your personal Trakt history. To use the shared progress instead, choose Match my progress to shared progress at the top of the shared list before moving it.")
                     .font(.footnote).foregroundStyle(Color.readableSecondary)
             }
             Section("Move to another shared list") {
@@ -659,6 +662,12 @@ struct SharedProgrammePicker: View {
             Section {
                 Text("Moving a programme shares its current watched progress across every season. Your Trakt history stays intact. Other people choose whether to overwrite their own progress.")
                     .font(.subheadline).foregroundStyle(Color.readableSecondary)
+            }
+            NavigationLink {
+                ManualProgrammeEditor(title: query, listID: list.id)
+            } label: {
+                Text("Add placeholder")
+                    .foregroundStyle(.tint)
             }
             if working { ProgressView("Reading viewing history and sharing programme…").centeredProgressMessage() }
             if searching { ProgressView("Searching…").centeredProgressMessage() }
@@ -984,9 +993,9 @@ private struct SharedHistoryChangeSummary: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if preview.changes.isEmpty {
-                Label("You're already in sync", systemImage: "checkmark.circle.fill")
+                Label("You're in sync", systemImage: "checkmark.circle.fill")
                     .font(.title3.bold())
-                Text("Your Trakt viewing history already matches the shared progress. There's nothing to change.")
+                Text("Your Trakt viewing history matches the shared progress. There's nothing to change.")
                     .font(.subheadline).foregroundStyle(Color.readableSecondary)
             } else {
                 Text("Here's what will change")

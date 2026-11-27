@@ -12,6 +12,7 @@ final class AppStore {
     let cloud = CloudSync()
     let sharedShows = SharedShows()
     let sharedHistoryImport = SharedHistoryImport()
+    let manualLibrary = ManualLibrary()
     private var applyingCloudChanges = false
     private var widgetArtworkTask: Task<Void, Never>?
     @ObservationIgnored private var widgetPublicationRevision = 0
@@ -59,6 +60,7 @@ final class AppStore {
         self.auth = auth; self.viewing = viewing ?? TraktService(auth: auth)
         self.modelContainer = context.container
         self.context = context; self.settings = settings; connected = auth.connected
+        manualLibrary.activate(scope: settings.demoMode ? "demo" : (settings.traktAccountID ?? "local"))
         if connected, !settings.demoMode, let account = settings.traktAccountID {
             upNext = UpNextSnapshotCache.read(scope: account, settings: settings)
         }
@@ -73,6 +75,9 @@ final class AppStore {
             return Set(try self.allShows().filter {
                 $0.isFollowing && !self.settings.hiddenShowIDs.contains($0.traktID)
             }.map(\.traktID))
+        }
+        sharedShows.onRemovedManualProgrammes = { [weak self] entries in
+            try self?.restoreRemovedManualProgrammes(entries)
         }
         sharedShows.onRemovedProgrammes = { [weak self] programmes in
             try self?.restoreRemovedSharedProgrammes(programmes)
@@ -315,9 +320,12 @@ final class AppStore {
                 episode.watchedAt = watchedAt
             }
         }
+        do { try synchronizeManualProgress(with: [show]) }
+        catch { errorMessage = error.localizedDescription }
     }
 
     private func clearData() throws {
+        manualLibrary.activate(scope: settings.demoMode ? "demo" : (settings.traktAccountID ?? "local"))
         for show in try allShows() { context.delete(show) }
         try context.save()
         lastProgressAttempt = nil
@@ -330,6 +338,7 @@ final class AppStore {
         guard !busy else { return }
         busy = true
         var signedIn = false
+        let localManualEntries = settings.traktAccountID == nil && !settings.demoMode ? manualLibrary.entries : []
         do {
             queueCloudChanges()
             try await auth.signIn()
@@ -341,6 +350,10 @@ final class AppStore {
                 try clearData()
             }
             settings.traktAccountID = accountID
+            manualLibrary.activate(scope: accountID)
+            for entry in localManualEntries where !manualLibrary.containsRecord(id: entry.id) {
+                try manualLibrary.save(entry)
+            }
             sharedShows.activate(accountID: accountID)
             settings.demoMode = false; connected = true
         } catch {
@@ -350,6 +363,7 @@ final class AppStore {
                 connected = false
                 cloud.deactivate()
                 settings.traktAccountID = nil
+                manualLibrary.activate(scope: settings.demoMode ? "demo" : "local")
                 sharedShows.activate(accountID: nil)
             }
             errorMessage = error.localizedDescription
@@ -367,6 +381,7 @@ final class AppStore {
             sharedShows.activate(accountID: nil)
             try auth.disconnect(); connected = false
             try clearData(); settings.demoMode = false
+            manualLibrary.activate(scope: "local")
             await reschedule()
         } catch { errorMessage = error.localizedDescription }
     }
@@ -380,6 +395,7 @@ final class AppStore {
             sharedShows.activate(accountID: nil)
             try auth.disconnect(); connected = false
             try clearData(); settings.demoMode = true
+            manualLibrary.activate(scope: "demo")
             try seedDemo(); await reschedule()
         } catch { errorMessage = error.localizedDescription }
     }
@@ -423,14 +439,7 @@ final class AppStore {
                     show.episodeIMDbIDsLoaded = true
                     catalogueRevision += 1
                     // Apply a complete watched snapshot, including remote unwatch actions.
-                    for episode in show.episodes { episode.watchedAt = nil }
-                    if let snapshot = watched.first(where: { $0.show.id == source.id }) {
-                        for season in snapshot.seasons {
-                            for remoteEpisode in season.episodes {
-                                show.episodes.first(where: { $0.season == season.number && $0.number == remoteEpisode.number })?.watchedAt = Dates.parse(remoteEpisode.lastWatchedAt) ?? .distantPast
-                            }
-                        }
-                    }
+                    applyHistory(watched, to: show)
                 } catch { failures.append(source.title) }
                 if catalogue.configured, let tmdb = show.tmdbID,
                    show.metadataUpdatedAt == nil || show.providerRegion != settings.region || now.timeIntervalSince(show.metadataUpdatedAt!) > 86_400 {
@@ -569,6 +578,7 @@ final class AppStore {
             local?.episodes.first { $0.season == episode.season && $0.number == episode.number }?.watchedAt = nil
         }
         try context.save()
+        if let local { try synchronizeManualProgress(with: [local]) }
         if !confirmed.isEmpty { settings.historyRevision = UUID().uuidString }
         return confirmed
     }
@@ -582,6 +592,7 @@ final class AppStore {
             saved.isSkipped = false
         }
         try context.save()
+        if let local { try synchronizeManualProgress(with: [local]) }
         if !confirmed.isEmpty { settings.historyRevision = UUID().uuidString }
     }
 
@@ -737,6 +748,7 @@ final class AppStore {
         }
         episode.watchedAt = watched ? (episode.watchedAt ?? Date()) : nil
         try context.save()
+        if let show = episode.show { try synchronizeManualProgress(with: [show]) }
         if !settings.demoMode { settings.historyRevision = UUID().uuidString }
         if let showID = episode.show?.traktID {
             do {
@@ -778,6 +790,7 @@ final class AppStore {
                     episode.isSkipped = false
                 }
                 try context.save()
+                try synchronizeManualProgress(with: [show])
                 seasonUpdateCompleted = episodes.count
             } else {
                 let confirmed = try await markTraktEpisodesWatched(remote, showID: show.traktID)
@@ -934,11 +947,42 @@ final class AppStore {
         do { providerOptions = try await catalogue.providers(region: settings.region) }
         catch { errorMessage = error.localizedDescription }
     }
+    /// Keep the ordinary detail screen and Up Next consistent with a manual entry's watch action.
+    func saveManualWatchInLocalShow(_ entry: ManualProgramme, release: ManualRelease) throws {
+        guard entry.kind == .show, let showID = entry.traktID, let episodeID = release.traktID else { return }
+        mutationRevision += 1
+        if let episode = try show(id: showID)?.episodes.first(where: { $0.traktID == episodeID }) {
+            episode.watchedAt = release.watchedAt
+            if release.watchedAt != nil { episode.isSkipped = false }
+            try context.save()
+        }
+        settings.historyRevision = UUID().uuidString
+        publishWidgetSnapshot()
+        queueUpNextSnapshot(force: true)
+    }
+
+    private func synchronizeManualProgress(with shows: [Show]) throws {
+        let showsByID = Dictionary(shows.map { ($0.traktID, $0) }, uniquingKeysWith: { first, _ in first })
+        for entry in manualLibrary.entries where entry.kind == .show {
+            guard let id = entry.traktID, let show = showsByID[id] else { continue }
+            let watched = Dictionary(show.episodes.compactMap { episode -> (Int, Date)? in
+                episode.watchedAt.map { (episode.traktID, $0) }
+            }, uniquingKeysWith: { first, _ in first })
+            var updated = ManualSchedule.adoptingHistory(entry, watched: watched,
+                                                         knownEpisodeIDs: Set(show.episodes.map(\.traktID)))
+            if updated != entry {
+                updated.revision = UUID()
+                try manualLibrary.save(updated)
+            }
+        }
+    }
+
     func reschedule(prefetchArtwork: Bool = true) async {
         guard !AppStoreScreenshotMode.isEnabled, !PreviewEnvironment.isRunning else { return }
+        let shows = try? allShows()
         publishWidgetSnapshot(prefetchArtwork: prefetchArtwork)
         queueCloudChanges()
-        if let shows = try? allShows() { await Notifications.rebuild(shows: shows, sharedProgrammes: sharedShows.lists.flatMap(\.programmes), includeSpecials: settings.includeSpecials, demo: settings.demoMode) }
+        if let shows { await Notifications.rebuild(shows: shows, sharedProgrammes: sharedShows.lists.flatMap(\.programmes), includeSpecials: settings.includeSpecials, demo: settings.demoMode) }
     }
     func prepareSharedReminderShow(_ source: RemoteShow, episodes: [RemoteEpisode]) throws -> Show {
         let existing = try show(id: source.id)
@@ -1023,6 +1067,7 @@ final class AppStore {
         for id in settings.hiddenShowIDs {
             snapshot["following:\(id)"] = try encoder.encode(false)
         }
+        snapshot.merge(try manualLibrary.cloudSnapshot()) { _, new in new }
         return snapshot
     }
 
@@ -1034,6 +1079,7 @@ final class AppStore {
     private func applyCloudValues() throws {
         applyingCloudChanges = true
         defer { applyingCloudChanges = false }
+        try manualLibrary.applyCloud(cloud.values)
         if let photo = cloud.data(for: "profilePhoto") {
             try settings.applyProfilePhotoData(photo)
         }
@@ -1118,7 +1164,12 @@ final class AppStore {
             if settings.traktAccountID == nil {
                 let accountID = try await viewing.accountID()
                 guard connected, !settings.demoMode else { return }
+                let localEntries = manualLibrary.entries
                 settings.traktAccountID = accountID
+                manualLibrary.activate(scope: accountID)
+                for entry in localEntries where !manualLibrary.containsRecord(id: entry.id) {
+                    try manualLibrary.save(entry)
+                }
             }
             guard let accountID = settings.traktAccountID else { return }
             if cloud.accountID != accountID {

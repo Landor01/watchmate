@@ -28,6 +28,7 @@ struct HouseholdList: Identifiable {
     let shared: Bool
     let programmes: [SharedProgramme]
     var photoData: Data? = nil
+    var manualProgrammes: [ManualProgramme] = []
     var id: String { zoneID.ownerName + "/" + zoneID.zoneName }
 }
 
@@ -55,6 +56,7 @@ final class SharedShows {
             onProgressChanged?()
         }
     }
+    @ObservationIgnored var onRemovedManualProgrammes: (([ManualProgramme]) throws -> Void)?
     @ObservationIgnored var onRemovedProgrammes: (([SharedProgramme]) throws -> Void)?
     @ObservationIgnored var retainedShowIDs: (() throws -> Set<Int>)?
     @ObservationIgnored var onMembershipChanged: (() -> Void)?
@@ -89,7 +91,7 @@ final class SharedShows {
                     revision: key + ":" + String(id))
             }
             return HouseholdList(zoneID: CKRecordZone.ID(zoneName: key, ownerName: "demo"),
-                                 name: name, shared: false, programmes: programmes)
+                                 name: name, shared: false, programmes: programmes, manualProgrammes: [ManualDemoData.shared()])
         }
     }
 
@@ -98,7 +100,7 @@ final class SharedShows {
         let current = lists[index]
         lists[index] = HouseholdList(zoneID: current.zoneID, name: current.name, shared: current.shared,
                                     programmes: current.programmes.map { $0.id == programme.id ? programme : $0 },
-                                    photoData: current.photoData)
+                                    photoData: current.photoData, manualProgrammes: current.manualProgrammes)
     }
     var widgetListNames: [Int: [String]] { Self.listNames(in: lists) }
 
@@ -241,12 +243,17 @@ final class SharedShows {
             let inventories = try await [(false, owned), (true, invited)]
             guard session == generation else { return }
             guard revision == cacheRevision else { refreshRequested = true; return }
+            let previousLists = lists
             let previousKeys = Set(cache?.zones.keys.map { $0 } ?? [])
             for (shared, zones) in inventories {
                 let ids = Set(zones.filter { $0.zoneID.zoneName.hasPrefix("Household-") }.map(\.zoneID))
                 cache?.retainZones(ids, shared: shared)
             }
-            if previousKeys != Set(cache?.zones.keys.map { $0 } ?? []) { publishCache() }
+            if previousKeys != Set(cache?.zones.keys.map { $0 } ?? []) {
+                publishCache()
+                let remainingIDs = Set(lists.map(\.id))
+                try onRemovedManualProgrammes?(previousLists.filter { !remainingIDs.contains($0.id) }.flatMap(\.manualProgrammes))
+            }
 
             var firstError: Error?
             for (shared, zones) in inventories {
@@ -410,6 +417,7 @@ final class SharedShows {
         cacheRevision += 1
         cache?.zones.removeValue(forKey: SharedZoneCache.key(zoneID: list.zoneID, shared: list.shared))
         lists.removeAll { $0.id == list.id }
+        try onRemovedManualProgrammes?(list.manualProgrammes)
         lastSuccessfulRefresh = nil
         if loading { refreshRequested = true }
         if let accountID {
@@ -610,6 +618,10 @@ final class SharedShows {
     }
 
     private func reconcileRemovedProgrammes() throws {
+        let removedManual = try cache?.zones.values.flatMap {
+            try $0.list(removed: true)?.manualProgrammes ?? []
+        } ?? []
+        try onRemovedManualProgrammes?(removedManual)
         let activeIDs = showIDs
         let removed = try cache?.zones.values.flatMap {
             try $0.list(removed: true)?.programmes ?? []
@@ -619,6 +631,50 @@ final class SharedShows {
             !activeIDs.contains(programme.id)
                 && owner.map { programme.discardedBy?.contains($0) != true } != false
         })
+    }
+
+    func saveManual(_ entry: ManualProgramme, in list: HouseholdList, expectedRevision: UUID?) async throws {
+        let session = generation
+        if isDemo || PreviewEnvironment.isRunning {
+            guard let index = lists.firstIndex(where: { $0.id == list.id }) else { throw CancellationError() }
+            if let expectedRevision, lists[index].manualProgrammes.first(where: { $0.id == entry.id })?.revision != expectedRevision {
+                throw APIError.message("This entry changed. Open it again.")
+            }
+            lists[index].manualProgrammes.removeAll { $0.id == entry.id }
+            if !entry.deleted { lists[index].manualProgrammes.append(entry) }
+            if entry.deleted { try onRemovedManualProgrammes?([entry]) }
+            return
+        }
+        guard accountID != nil else { throw APIError.message("Connect your account to edit shared entries.") }
+        let database = database(for: list)
+        let id = CKRecord.ID(recordName: "manual-" + entry.id.uuidString, zoneID: list.zoneID)
+        let record: CKRecord
+        do { record = try await database.record(for: id) }
+        catch let error as CKError where error.code == .unknownItem {
+            guard expectedRevision == nil else { throw APIError.message("This entry was removed. Refresh the list.") }
+            record = CKRecord(recordType: "HouseholdManual", recordID: id)
+        }
+        guard session == generation else { throw CancellationError() }
+        if let expectedRevision {
+            guard let data = record["payload"] as? Data,
+                  try JSONDecoder().decode(ManualProgramme.self, from: data).revision == expectedRevision else {
+                throw APIError.message("Someone changed this entry. Refresh before saving.")
+            }
+        } else if let payload = record["payload"] as? Data,
+                  try !JSONDecoder().decode(ManualProgramme.self, from: payload).deleted {
+            throw APIError.message("This entry already exists. Refresh before editing.")
+        }
+        record["payload"] = try JSONEncoder().encode(entry) as CKRecordValue
+        let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: true)
+        guard session == generation else { throw CancellationError() }
+        guard let outcome = result.saveResults[id] else { throw APIError.message("iCloud did not confirm this entry.") }
+        let saved = try outcome.get()
+        remember(saved, shared: list.shared, session: session)
+        if let index = lists.firstIndex(where: { $0.id == list.id }) {
+            lists[index].manualProgrammes.removeAll { $0.id == entry.id }
+            if !entry.deleted { lists[index].manualProgrammes.append(entry) }
+        }
+        if entry.deleted { try onRemovedManualProgrammes?([entry]) }
     }
 
     func showInMyShows(_ showID: Int, visible: Bool = true) {
@@ -702,7 +758,7 @@ final class SharedShows {
         programmes.append(programme)
         let updated = HouseholdList(zoneID: current.zoneID, name: current.name, shared: current.shared,
                                     programmes: programmes.sorted { $0.show.title < $1.show.title },
-                                    photoData: current.photoData)
+                                    photoData: current.photoData, manualProgrammes: current.manualProgrammes)
         if let index = lists.firstIndex(where: { $0.id == list.id }) {
             lists[index] = updated
         } else {
@@ -780,7 +836,7 @@ final class SharedShows {
             let existing = lists[index]
             lists[index] = HouseholdList(zoneID: existing.zoneID, name: existing.name,
                 shared: existing.shared, programmes: existing.programmes.filter { $0.id != programme.id },
-                photoData: existing.photoData)
+                photoData: existing.photoData, manualProgrammes: existing.manualProgrammes)
         }
         if !showIDs.contains(programme.id) { try onRemovedProgrammes?([current]) }
         await refresh()

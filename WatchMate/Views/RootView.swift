@@ -10,9 +10,7 @@ struct RootView: View {
     @State private var firstMyShow: Show?
     @State private var selectedSharedListID: String?
     @State private var lastSelectedSharedListID: String?
-    @State private var settingsOpen = false
-    @State private var showingAirDateInfo = false
-    @State private var showingSharingInfo = false
+    @State private var settingsTabImage: Image?
     @State private var searchOpen = false
     @State private var selectedTab = AppStoreScreenshotMode.selectedTab
     @State private var screenshotShow: Show?
@@ -27,7 +25,7 @@ struct RootView: View {
                     Image(systemName: "sparkles")
                     Text("Demo mode · sample progress").font(.caption)
                     Spacer()
-                    Button("Connect") { settingsOpen = true }.font(.caption.bold())
+                    Button("Connect") { selectedTab = 4 }.font(.caption.bold())
                 }.padding(.horizontal).padding(.vertical, 8).background(.thinMaterial)
             }
 
@@ -35,7 +33,6 @@ struct RootView: View {
                 NavigationStack(path: $widgetEpisodePath) {
                     UpNextView()
                         .modifier(ActivityToastModifier())
-                        .toolbar { settingsButton }
                         .navigationDestination(for: WidgetEpisodeLink.self) { link in
                             if let episode = store.episode(forWidgetLink: link) {
                                 EpisodeDetailView(episode: episode)
@@ -48,25 +45,8 @@ struct RootView: View {
                     .tabItem { Label("Up Next", systemImage: "play.circle.fill") }
                     .tag(0)
                 NavigationStack {
-                    ComingSoonView().modifier(ActivityToastModifier())
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("About air dates and streaming availability", systemImage: "info.circle") {
-                                    showingAirDateInfo = true
-                                }
-                                .labelStyle(.iconOnly)
-                                .imageScale(.large)
-                            }
-                            if #available(iOS 26.0, *) {
-                                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                            }
-                            settingsButton
-                        }
-                        .alert("Air dates and streaming", isPresented: $showingAirDateInfo) {
-                            Button("OK", role: .cancel) {}
-                        } message: {
-                            Text("Air dates can change and may differ from local streaming release dates.")
-                        }
+                    ComingSoonView()
+                        .modifier(ActivityToastModifier())
                 }
                     .tabItem { Label("Coming Soon", systemImage: "calendar") }
                     .tag(1)
@@ -84,22 +64,18 @@ struct RootView: View {
                             .modifier(ActivityToastModifier())
                             .toolbar(removing: .sidebarToggle)
                             .toolbar {
-                                ToolbarItem(placement: .topBarLeading) {
+                                ToolbarItem(placement: .topBarTrailing) {
                                     Button("Add programme", systemImage: "plus") { searchOpen = true }
                                         .labelStyle(.iconOnly)
                                 }
                                 if usesTwoColumns {
-                                    ToolbarItem(placement: .topBarTrailing) {
+                                    ToolbarItem(placement: .topBarLeading) {
                                         Button("Expand show details", systemImage: "sidebar.left") {
                                             myShowsColumnVisibility = .detailOnly
                                         }
                                         .labelStyle(.iconOnly)
                                     }
-                                    if #available(iOS 26.0, *) {
-                                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                                    }
                                 }
-                                settingsButton
                             }
                     } detail: {
                         NavigationStack {
@@ -113,7 +89,6 @@ struct RootView: View {
                                 }
                             }
                             .toolbar(removing: .sidebarToggle)
-
                         }
                     }
                     .navigationSplitViewStyle(.balanced)
@@ -124,19 +99,12 @@ struct RootView: View {
                         if myShowsColumnVisibility == .detailOnly &&
                             (usesTwoColumns) {
                             HStack(spacing: 12) {
-                                Spacer()
                                 Button("Show My Shows list", systemImage: "sidebar.left") {
                                     myShowsColumnVisibility = .all
                                 }
                                 .labelStyle(.iconOnly)
                                 .frame(minWidth: 44, minHeight: 44)
-
-                                Button { settingsOpen = true } label: {
-                                    ProfilePhotoView(image: store.settings.profileImage,
-                                                     size: store.settings.profileImage == nil ? 28 : 36)
-                                        .frame(minWidth: 44, minHeight: 44)
-                                }
-                                .accessibilityLabel("Settings")
+                                Spacer()
                             }
                             .padding(.horizontal)
                             .background(.bar)
@@ -163,33 +131,33 @@ struct RootView: View {
                                 selectedSharedListID = $0
                                 lastSelectedSharedListID = $0
                             }, selectedListID: lastSelectedSharedListID)
-                                .toolbar {
-                                    ToolbarItem(placement: .topBarTrailing) {
-                                        Button("About shared shows and viewing history", systemImage: "info.circle") {
-                                            showingSharingInfo = true
-                                        }
-                                        .labelStyle(.iconOnly)
-                                        .imageScale(.large)
-                                    }
-                                    if #available(iOS 26.0, *) {
-                                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                                    }
-                                    settingsButton
-                                }
-                                .alert("Shared Shows and viewing history", isPresented: $showingSharingInfo) {
-                                    Button("OK", role: .cancel) {}
-                                } message: {
-                                    Text("Share programmes and group progress while keeping separate Trakt accounts. Marking shared episodes watched or unwatched also updates your own Trakt history when Shared shows update Trakt history is enabled in Settings. Other participants’ Trakt histories are unchanged.")
-                                }
                         }
                     }
                 }
                     .tabItem { Label("Shared Shows", systemImage: "person.2") }
                     .tag(3)
+                NavigationStack {
+                    SettingsView(showsDoneButton: false)
+                }
+                .tabItem {
+                    Label {
+                        Text("Settings")
+                    } icon: {
+                        if let settingsTabImage {
+                            settingsTabImage
+                        } else {
+                            Image(systemName: "gearshape")
+                        }
+                    }
+                }
+                .tag(4)
             }
         }
+        .onChange(of: store.settings.profileImage, initial: true) { _, image in
+            settingsTabImage = image.map { ProfilePhotoView.tabImage(from: $0) }
+        }
         .onChange(of: store.sharedShows.historyOffers.map(\.id)) { _, offers in
-            if !offers.isEmpty && !settingsOpen && !searchOpen && !store.sharedHistoryImport.running {
+            if !offers.isEmpty && selectedTab != 4 && !searchOpen && !store.sharedHistoryImport.running {
                 historyOffersOpen = true
             }
         }
@@ -209,10 +177,6 @@ struct RootView: View {
             Button("OK") { store.sharedShows.errorMessage = nil }
         } message: { Text(store.sharedShows.errorMessage ?? "") }
         .modifier(SeasonUpdatePresentationModifier())
-        .sheet(isPresented: $settingsOpen) {
-            NavigationStack { SettingsView() }
-                .modifier(AppAppearanceModifier())
-        }
         .sheet(isPresented: $searchOpen) {
             NavigationStack {
                 SearchView()
@@ -235,12 +199,11 @@ struct RootView: View {
                 Text(store.errorMessage ?? "")
             }
         }
-        .alert("WatchMate", isPresented: Binding(get: { store.errorMessage != nil && !settingsOpen && !searchOpen }, set: { if !$0 { store.errorMessage = nil } })) {
+        .alert("WatchMate", isPresented: Binding(get: { store.errorMessage != nil && selectedTab != 4 && !searchOpen }, set: { if !$0 { store.errorMessage = nil } })) {
             Button("OK") { store.errorMessage = nil }
         } message: { Text(store.errorMessage ?? "") }
         .task(id: store.widgetEpisodeLink) {
             guard let link = store.widgetEpisodeLink else { return }
-            settingsOpen = false
             searchOpen = false
             selectedTab = 0
             widgetEpisodePath = [link]
@@ -263,22 +226,16 @@ struct RootView: View {
                 store.sharedShows.invitationReceived = false
             }
             await store.start()
+            await store.manualLibrary.checkAll(store: store, automatic: true)
             guard !Task.isCancelled else { return }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(60)) } catch { return }
                 await store.start()
+                await store.manualLibrary.checkAll(store: store, automatic: true)
             }
         }
     }
-    private var settingsButton: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button { settingsOpen = true } label: {
-                ProfilePhotoView(image: store.settings.profileImage, size: store.settings.profileImage == nil ? 28 : 36)
-                    .frame(width: 28, height: 28)
-            }
-            .accessibilityLabel("Settings")
-        }
-    }
+
 }
 
 private struct ActivityToastModifier: ViewModifier {

@@ -107,6 +107,7 @@ struct SharedZoneCache: Codable {
         var name: String?
         var photo: Data?
         var programmes: [SharedProgramme] = []
+        var manualProgrammes: [ManualProgramme] = []
         var events: [Int: [Event]] = [:]
         // Release each unarchived CloudKit object immediately; retain only display fields.
         for data in recordData.values {
@@ -123,6 +124,11 @@ struct SharedZoneCache: Codable {
                             throw APIError.message("A shared programme could not be read.")
                         }
                         programmes.append(programme)
+                    }
+                case "HouseholdManual":
+                    if let payload = record["payload"] as? Data {
+                        let entry = try JSONDecoder().decode(ManualProgramme.self, from: payload)
+                        if entry.deleted == removed { manualProgrammes.append(entry) }
                     }
                 case "HouseholdEpisode":
                     if let showID = record["showID"] as? Int, let id = record["episodeID"] as? Int,
@@ -152,7 +158,8 @@ struct SharedZoneCache: Codable {
                 removalID: programme.removalID, discardedBy: programme.discardedBy)
         }
         return HouseholdList(zoneID: zoneID, name: name, shared: shared,
-                             programmes: merged.sorted { $0.show.title < $1.show.title }, photoData: photo)
+                             programmes: merged.sorted { $0.show.title < $1.show.title }, photoData: photo,
+                             manualProgrammes: manualProgrammes.sorted { $0.title < $1.title })
     }
 
 }

@@ -166,7 +166,51 @@ final class TraktService: ViewingService {
         let request = try await request("search/show", query: [URLQueryItem(name: "query", value: query), URLQueryItem(name: "limit", value: "30")], authenticated: false)
         return try await HTTP.decode([SearchResult].self, request: request).compactMap(\.show)
     }
-    private func sendWrite(_ path: String, object: [String: Any]) async throws -> Data {
+    struct ManualMovie: Decodable {
+        let title: String
+        let year: Int?
+        let ids: IDs
+        let released: String?
+    }
+
+    func searchManual(_ query: String, kind: ManualMediaKind) async throws -> [ManualCandidate] {
+        struct Result: Decodable {
+            let show: RemoteShow?
+            let movie: RemoteShow?
+        }
+        let request = try await request("search/\(kind.rawValue)",
+            query: [URLQueryItem(name: "query", value: query), URLQueryItem(name: "limit", value: "20")], authenticated: false)
+        let results = try await HTTP.decode([Result].self, request: request)
+        return results.compactMap { result in
+            guard let item = kind == .show ? result.show : result.movie else { return nil }
+            return ManualCandidate(title: item.title, year: item.year, traktID: item.id, tmdbID: item.ids.tmdb)
+        }
+    }
+
+    func manualMovie(id: Int) async throws -> ManualMovie {
+        let request = try await request("movies/\(id)", query: [URLQueryItem(name: "extended", value: "full")], authenticated: false)
+        return try await HTTP.decode(ManualMovie.self, request: request)
+    }
+
+    func writeManualHistory(id: Int, kind: ManualMediaKind, watchedAt: Date?,
+                            validate: () throws -> Void = {}) async throws {
+        try validate()
+        guard id > 0 else { throw APIError.message("This release has no Trakt match yet.") }
+        let key = kind == .movie ? "movies" : "episodes"
+        if watchedAt != nil {
+            struct History: Decodable { let id: Int }
+            let historyRequest = try await request("sync/history/\(key)/\(id)", query: [URLQueryItem(name: "limit", value: "1")])
+            try validate()
+            let existing = try await HTTP.decode([History].self, request: historyRequest)
+            try validate()
+            if !existing.isEmpty { return }
+        }
+        var item: [String: Any] = ["ids": ["trakt": id]]
+        if let watchedAt { item["watched_at"] = Dates.string(watchedAt) }
+        try await write(watchedAt == nil ? "sync/history/remove" : "sync/history", object: [key: [item]], validate: validate)
+    }
+
+    private func sendWrite(_ path: String, object: [String: Any], validate: () throws -> Void = {}) async throws -> Data {
         // Reserve a slot before suspension, across every service instance.
         let now = Date()
         let slot = max(now, Self.nextWrite)
@@ -174,13 +218,15 @@ final class TraktService: ViewingService {
         let delay = slot.timeIntervalSince(now)
         if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
         try Task.checkCancellation()
+        try validate()
         let request = try await request(path, method: "POST", body: JSONSerialization.data(withJSONObject: object))
+        try validate()
         let (data, _) = try await HTTP.send(request)
         return data
     }
 
-    private func write(_ path: String, object: [String: Any]) async throws {
-        let data = try await sendWrite(path, object: object)
+    private func write(_ path: String, object: [String: Any], validate: () throws -> Void = {}) async throws {
+        let data = try await sendWrite(path, object: object, validate: validate)
         // A 200 may still contain not_found entries. Do not claim a successful mutation.
         if let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
            let missing = result["not_found"] as? [String: Any],

@@ -25,6 +25,7 @@ New record types and fields:
 | --- | --- |
 | `HouseholdList` | `name`: String; `photoData`: Bytes (optional) |
 | `HouseholdShow` | `payload`: Bytes, `removed`: Int64 |
+| `HouseholdManual` | `payload`: Bytes |
 | `HouseholdEpisode` | `showID`, `episodeID`, `season`, `number`, `skipped`: Int64; `revision`: String; `watchedAt`: Date (nullable) |
 
 Each list uses a `Household-<UUID>` zone. Reads enumerate zone changes, so no custom query indexes are required. Removed shows use tombstones. Re-added shows have a fresh revision so old episode events cannot revive previous shared progress. Concurrent writes to different episode records remain independent; same-record conflicts return an error for refresh/retry.
@@ -53,3 +54,11 @@ Shared programmes use collapsible season headings, episode artwork, individual w
 The header shows watched episode count and known runtime totals. Time left includes aired, unwatched, unskipped episodes. Totals and seasons respect the Specials setting, and missing runtimes are disclosed. History sync and its explanatory message are accessible from the programme’s three-dot menu.
 
 Before releasing this version, include the optional `HouseholdEpisode.skipped` integer field in the deployed CloudKit schema, as well as `HouseholdList.photoData` for list photos. Existing episode records without `skipped` are treated as not skipped.
+
+## Manual schedules
+
+Manual shows and movies use stable UUIDs and a separate `HouseholdManual` record per entry (`manual-<UUID>`). Its JSON payload stores the schedule, manual and catalogue dates, optional Trakt links, progress, a revision and a deletion marker. Deploy `HouseholdManual.payload` (Bytes) before releasing shared placeholders. Older app versions ignore these records; all participants need this update to view and edit manual entries.
+
+Edits check the saved revision and use CloudKit's `ifServerRecordUnchanged` policy. Concurrent edits to the same manual entry require a refresh rather than overwriting another participant. Each list has independent progress. Matching is explicitly reviewed; title similarity never authorizes linking. Automatic checks run at most once per day while the app is active. Manual dates remain authoritative until the user selects the catalogue date. Copying shared watched progress to Trakt only changes the account performing the action.
+
+Personal entries are saved atomically in an account-scoped local JSON file and synced using the existing private iCloud journal (`manual:<UUID>` keys). Demo entries are held in memory and use simulated matching without Trakt writes.

@@ -8,6 +8,45 @@ extension SharedTraktProgressTests {
 @Suite(.serialized)
 @MainActor
 struct RefreshPolicyTests {
+    @Test func manualMoveAndLastRemovalPreserveIdentityWithoutDuplicateLocations() async throws {
+        try await withStore { store, _, _ in
+            store.manualLibrary.activate(scope: "demo")
+            store.sharedShows.prepareDemo(shows: [])
+            let list = try #require(store.sharedShows.lists.first)
+            var entry = ManualProgramme(title: "Move test")
+            entry.episodes = try ManualSchedule.releases(start: Date(), season: 1,
+                firstEpisode: 1, count: 2, intervalDays: 7)
+            entry.episodes[0].watchedAt = Date()
+            try store.manualLibrary.save(entry)
+            try await store.moveManual(entry, to: list.id)
+            #expect(!store.personalManualEntries.contains { $0.id == entry.id })
+            #expect(store.manualLocations.filter { $0.programme.id == entry.id }.count == 1)
+            var shared = try #require(store.manualProgramme(id: entry.id, listID: list.id))
+            #expect(shared.episodes == entry.episodes)
+            shared.deleted = true
+            try await store.saveManual(shared, listID: list.id, expectedRevision: shared.revision)
+            let returned = try #require(store.personalManualEntries.first { $0.id == entry.id })
+            #expect(returned.episodes == entry.episodes)
+            #expect(store.manualLocations.filter { $0.programme.id == entry.id }.count == 1)
+            try await store.moveManual(returned, to: list.id)
+            #expect(!store.personalManualEntries.contains { $0.id == entry.id })
+        }
+    }
+
+    @Test func failedManualMoveKeepsPersonalEntry() async throws {
+        try await withStore { store, _, _ in
+            store.manualLibrary.activate(scope: "demo")
+            let entry = ManualProgramme(title: "Keep me")
+            try store.manualLibrary.save(entry)
+            do {
+                try await store.moveManual(entry, to: "missing")
+                Issue.record("Moving to a missing list should fail")
+            } catch {
+                #expect(store.personalManualEntries.contains { $0.id == entry.id })
+            }
+        }
+    }
+
     @Test func presentationStaysStableUntilReplacementAndRoundTrips() async throws {
         try await withStore { store, container, _ in
             let show = try addShow(7, to: container, date: Date())

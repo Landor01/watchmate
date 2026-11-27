@@ -5,6 +5,10 @@ struct SearchView: View {
     @Environment(AppStore.self) private var store
     @Query(filter: #Predicate<Show> { $0.isFollowing }) private var followedShows: [Show]
     @State private var query = ""
+    @FocusState private var isSearchFocused: Bool
+    @State private var hasFocusedSearch = false
+    @State private var kind: ManualMediaKind = .show
+    @State private var movieResults: [ManualCandidate] = []
     @State private var results: [RemoteShow] = []
     @State private var details: [Int: CatalogueDetails] = [:]
     @State private var searching = false
@@ -16,7 +20,7 @@ struct SearchView: View {
         let addedShowIDs = Set(followedShows.map(\.traktID)).subtracting(store.settings.hiddenShowIDs)
         ThemedList {
             if store.settings.demoMode {
-                ContentUnavailableView("Connect to discover shows", systemImage: "magnifyingglass", description: Text("Search uses Trakt. Connect your account in Settings to add real programmes."))
+                ContentUnavailableView("Connect to discover shows", systemImage: "magnifyingglass", description: Text("Search uses Trakt. Connect your account in Settings to find TV shows and movies."))
             } else if !store.connected {
                 ContentUnavailableView("Connect Trakt first", systemImage: "person.crop.circle", description: Text("Open Settings to sign in."))
             } else if !query.isEmpty {
@@ -24,8 +28,16 @@ struct SearchView: View {
                 if loadingAvailability { ProgressView("Checking streaming availability…").centeredProgressMessage() }
                 if let message { Text(message).foregroundStyle(Color.readableSecondary) }
                 if let artworkMessage { Text(artworkMessage).font(.caption).foregroundStyle(Color.readableSecondary) }
-                if !searching && !loadingAvailability && results.isEmpty && query.count >= 2 && message == nil {
-                    Text("No shows found.")
+                if !searching && !loadingAvailability && results.isEmpty && movieResults.isEmpty && query.count >= 2 && message == nil {
+                    Text("No matches found.")
+                    NavigationLink("Add this title as a placeholder") { ManualProgrammeEditor(title: query, kind: kind) }
+                }
+                ForEach(movieResults) { movie in
+                    SelectionNavigationLink {
+                        ManualProgrammeEditor(candidate: movie, kind: .movie)
+                    } label: {
+                        ManualCandidateRow(candidate: movie, kind: .movie)
+                    }
                 }
                 ForEach(results) { show in
                     SelectionNavigationLink {
@@ -52,7 +64,7 @@ struct SearchView: View {
                                     Label("Add", systemImage: "plus")
                                 }
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(WatchActionButtonStyle(isSecondary: addedShowIDs.contains(show.id)))
                             .disabled(store.busy || addedShowIDs.contains(show.id))
                         }
                     }
@@ -61,22 +73,75 @@ struct SearchView: View {
                 }
             }
         }
-        .overlay {
-            if query.isEmpty && store.connected && !store.settings.demoMode {
-                SearchWelcomeView()
-                    .allowsHitTesting(false)
-            }
-        }
         .navigationTitle("Search")
-        .searchable(text: $query, prompt: "Search TV programmes")
-        .task(id: query + "|" + store.settings.region) {
-            results = []; details = [:]; message = nil; artworkMessage = nil
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("Type", selection: $kind) {
+                    Text("TV shows").tag(ManualMediaKind.show)
+                    Text("Movies").tag(ManualMediaKind.movie)
+                }
+                .pickerStyle(.segmented)
+
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(Color.readableSecondary)
+                        .accessibilityHidden(true)
+                    TextField("Search shows or movies", text: $query)
+                        .focused($isSearchFocused)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                    if !query.isEmpty {
+                        Button("Clear search", systemImage: "xmark.circle.fill") {
+                            query = ""
+                            isSearchFocused = true
+                        }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(Color.readableSecondary)
+                    }
+                }
+                .padding(12)
+                .background(.background, in: RoundedRectangle(cornerRadius: 12))
+
+                if query.isEmpty && store.connected && !store.settings.demoMode {
+                    Text("Search by title to find your next watch.")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.readableSecondary)
+                }
+
+                NavigationLink {
+                    ManualProgrammeEditor(title: query, kind: kind)
+                } label: {
+                    Text("Add placeholder")
+                        .foregroundStyle(.tint)
+                }
+                .frame(minHeight: 44, alignment: .leading)
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 12)
+            .background(.bar)
+        }
+        .task {
+            guard !hasFocusedSearch else { return }
+            hasFocusedSearch = true
+            isSearchFocused = true
+        }
+        .task(id: query + "|" + kind.rawValue + "|" + store.settings.region) {
+            results = []; movieResults = []; details = [:]; message = nil; artworkMessage = nil
             searching = false; loadingAvailability = false
             guard query.trimmingCharacters(in: .whitespaces).count >= 2,
                   !store.settings.demoMode, store.connected else { return }
             do {
                 try await Task.sleep(for: .milliseconds(400))
                 searching = true
+                if kind == .movie {
+                    let found = try await TraktService(auth: store.auth).searchManual(query, kind: .movie)
+                    try Task.checkCancellation()
+                    movieResults = found
+                    searching = false
+                    return
+                }
                 let found = try await TraktService(auth: store.auth).search(query)
                 try Task.checkCancellation()
                 results = found; searching = false; loadingAvailability = true
@@ -97,32 +162,6 @@ struct SearchView: View {
             } catch {
                 if !Task.isCancelled { message = error.localizedDescription; searching = false }
             }
-        }
-    }
-}
-
-private struct SearchWelcomeView: View {
-    var body: some View {
-        ContentUnavailableView {
-            VStack(spacing: 20) {
-                ZStack(alignment: .bottomTrailing) {
-                    Image(systemName: "tv")
-                        .font(.system(size: 64, weight: .light))
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 32, weight: .semibold))
-                        .padding(6)
-                        .background(.background, in: Circle())
-                        .offset(x: 12, y: 8)
-                }
-                .foregroundStyle(Color.readableSecondary)
-                .padding(.bottom, 8)
-                .accessibilityHidden(true)
-                Text("Find your next watch")
-                    .font(.title2.bold())
-                    .accessibilityAddTraits(.isHeader)
-            }
-        } description: {
-            Text("Search for a programme to see where it’s streaming and add it to My Shows.")
         }
     }
 }
@@ -218,12 +257,6 @@ private struct SearchProgrammeDetailView: View {
 #Preview("Search") {
     PreviewHost { data in
         NavigationStack { SearchView() }
-    }
-}
-
-#Preview("Search welcome") {
-    PreviewHost { data in
-        SearchWelcomeView()
     }
 }
 

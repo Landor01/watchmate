@@ -4,6 +4,7 @@ import UIKit
 #endif
 
 struct SettingsView: View {
+    var showsDoneButton = true
     #if DEBUG
     @Environment(TipStore.self) private var tips
     #endif
@@ -146,7 +147,15 @@ struct SettingsView: View {
                 Text("App credentials are read-only values bundled from the build configuration.")
             }
             #endif
-        }.navigationTitle("Settings").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .navigationTitle("Settings")
+        .toolbar {
+            if showsDoneButton {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
             .alert("WatchMate", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
                 Button("OK") { store.errorMessage = nil }
             } message: { Text(store.errorMessage ?? "") }

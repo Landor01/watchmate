@@ -10,6 +10,7 @@ struct ComingSoonView: View {
     @AppStorage("comingSoonCalendar") private var calendarMode = true
     @State private var selectedDate = AppStoreScreenshotMode.calendarDate
     @State private var isHingeFullyOpen = false
+    @State private var addingManual = false
     @State private var calendarHasScrolledAbove = false
 
     @State private var sharedCatalogue = SharedDiscoveryCatalogue()
@@ -31,7 +32,28 @@ struct ComingSoonView: View {
                 guard !entry.watched, !entry.skipped, let date = entry.date else { return nil }
                 return ScheduledProgramme(shared: entry, date: date)
             }
-        return (personal + shared).sorted {
+        let locations = store.manualLocations
+        let manual = locations.flatMap { location in
+            location.programme.episodes.compactMap { release -> ScheduledProgramme? in
+                guard release.watchedAt == nil, let date = release.date else { return nil }
+                return ScheduledProgramme(manual: location, manualRelease: release, date: calendar.startOfDay(for: date))
+            }
+        }
+        // Index each context once so calendar rendering is linear in the number of releases.
+        let overrides = Set(locations.flatMap { location -> [ManualEpisodeKey] in
+            guard location.programme.kind == .show, let showID = location.programme.traktID else { return [] }
+            return location.programme.episodes.map {
+                ManualEpisodeKey(listID: location.listID, showID: showID, season: $0.season, number: $0.number)
+            }
+        })
+        let catalogue = (personal + shared).filter { entry in
+            guard let showID = entry.show?.traktID ?? entry.shared?.showID,
+                  let season = entry.episode?.season ?? entry.shared?.episode.season,
+                  let number = entry.episode?.number ?? entry.shared?.episode.number else { return true }
+            return !overrides.contains(ManualEpisodeKey(listID: entry.shared?.listID,
+                                                       showID: showID, season: season, number: number))
+        }
+        return (catalogue + manual).sorted {
             $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date
         }
     }
@@ -138,17 +160,61 @@ struct ComingSoonView: View {
         .modifier(CalendarHingeObserver(isFullyOpen: $isHingeFullyOpen))
         .task(id: "\(store.sharedShows.showIDs.sorted()):\(store.catalogueRevision)") { await sharedCatalogue.load(store: store, shows: shows) }
         .navigationTitle("Coming Soon")
+        .sheet(isPresented: $addingManual) {
+            NavigationStack {
+                ManualAddView(date: selectedDate)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { addingManual = false }
+                        }
+                    }
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarLeading) {
-                Button("Calendar", systemImage: "calendar") { calendarMode = true }
+            if #available(iOS 27.0, *) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("Add show or movie", systemImage: "plus") { addingManual = true }
+                        .labelStyle(.iconOnly)
+                    NavigationLink {
+                        ManualEntriesView()
+                    } label: {
+                        Label("Review placeholders", systemImage: "calendar.badge.clock")
+                    }
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(calendarMode ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                    .accessibilityAddTraits(calendarMode ? .isSelected : [])
-                Button("List", systemImage: "list.bullet") { calendarMode = false }
+                }
+                .visibilityPriority(.high)
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    Button("Calendar", systemImage: "calendar") { calendarMode = true }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(calendarMode ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .accessibilityAddTraits(calendarMode ? .isSelected : [])
+                    Button("List", systemImage: "list.bullet") { calendarMode = false }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(!calendarMode ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .accessibilityAddTraits(!calendarMode ? .isSelected : [])
+                }
+            } else {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("Add show or movie", systemImage: "plus") { addingManual = true }
+                        .labelStyle(.iconOnly)
+                    NavigationLink {
+                        ManualEntriesView()
+                    } label: {
+                        Label("Review placeholders", systemImage: "calendar.badge.clock")
+                    }
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(!calendarMode ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                    .accessibilityAddTraits(!calendarMode ? .isSelected : [])
+                }
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    Button("Calendar", systemImage: "calendar") { calendarMode = true }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(calendarMode ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .accessibilityAddTraits(calendarMode ? .isSelected : [])
+                    Button("List", systemImage: "list.bullet") { calendarMode = false }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(!calendarMode ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .accessibilityAddTraits(!calendarMode ? .isSelected : [])
+                }
             }
         }
     }
@@ -211,8 +277,10 @@ private struct ScheduledProgramme: Identifiable {
     var show: Show?
     var episode: Episode?
     var shared: SharedDiscoveryEntry?
+    var manual: ManualLocation?
+    var manualRelease: ManualRelease?
     let date: Date
-    var id: String { shared?.id ?? episode?.key ?? "" }
+    var id: String { manual.map { $0.id + ":" + (manualRelease?.id.uuidString ?? "") } ?? shared?.id ?? episode?.key ?? "" }
 }
 
 private struct ScheduledProgrammeRows: View {
@@ -224,12 +292,19 @@ private struct ScheduledProgrammeRows: View {
             ContentUnavailableView(
                 calendarMode ? "Nothing scheduled for this date" : "Nothing scheduled yet",
                 systemImage: "calendar",
-                description: Text("New air dates will appear when supplied by Trakt.")
+                description: Text("Add a manual release date, or wait for new dates from Trakt.")
             )
         } else {
             ForEach(entries) { entry in
                 Group {
-                    if let shared = entry.shared {
+                    if let manual = entry.manual, let release = entry.manualRelease {
+                        NavigationLink {
+                            ManualProgrammeDetailView(id: manual.programme.id, listID: manual.listID)
+                        } label: {
+                            ManualProgrammeRow(entry: manual.programme,
+                                subtitle: manual.programme.kind == .movie ? entry.date.formatted(date: .abbreviated, time: .omitted) : "S\(release.season) E\(release.number) · \(entry.date.formatted(date: .abbreviated, time: .omitted))")
+                        }
+                    } else if let shared = entry.shared {
                         SharedDiscoveryRow(entry: shared)
                     } else if let show = entry.show, let episode = entry.episode {
                         HighlightedNavigationRow {

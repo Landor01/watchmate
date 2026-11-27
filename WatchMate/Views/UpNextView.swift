@@ -2,7 +2,6 @@ import SwiftUI
 import SwiftData
 
 struct UpNextView: View {
-    @State private var showingAirDateInfo = false
     @State private var summaryTrailingPadding: CGFloat = 20
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(AppStore.self) private var store
@@ -122,14 +121,6 @@ struct UpNextView: View {
                 if !dynamicTypeSize.isAccessibilitySize {
                     Spacer(minLength: 0)
                 }
-                Button {
-                    showingAirDateInfo = true
-                } label: {
-                    Image(systemName: "info.circle")
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("About air dates and streaming availability")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
@@ -145,11 +136,6 @@ struct UpNextView: View {
             }
         }
         .navigationTitle("Up Next").navigationBarTitleDisplayMode(.inline)
-        .alert("Air dates and streaming", isPresented: $showingAirDateInfo) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text("Air dates from Trakt. Streaming listings apply to the series; check your service for this episode.")
-        }
         .refreshable {
             await store.refresh(showIDs: Set(personalShows.filter { !store.waiting($0).isEmpty || ($0.seriesStatus != "Ended" && $0.seriesStatus != "Canceled") }.map(\.traktID)))
             await store.refreshSharedShows()
@@ -235,7 +221,8 @@ struct MyShowsView: View {
         let completedShows = personalShows.filter { completedIDs.contains($0.traktID) }
         let firstShow = activeShows.first ?? upToDateShows.first ?? completedShows.first
         ThemedList {
-            if personalShows.isEmpty {
+            ManualEntriesSection(entries: store.personalManualEntries)
+            if personalShows.isEmpty && store.personalManualEntries.isEmpty {
                 ContentUnavailableView(
                     "Your shows live here",
                     systemImage: "tv",
