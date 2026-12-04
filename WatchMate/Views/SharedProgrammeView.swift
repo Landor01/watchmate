@@ -660,6 +660,8 @@ private struct SharedEpisodeStreamingSection: View {
 
 struct SharedEpisodeDetails: View {
     @Environment(AppStore.self) private var store
+    @State private var resolvedShowIMDbURL: URL?
+    @State private var resolvedEpisodeIMDbURL: URL?
     let listID: String
     let showID: Int
     let episode: RemoteEpisode
@@ -676,7 +678,8 @@ struct SharedEpisodeDetails: View {
                                         skipped: programme?.skippedEpisodeIDs?.contains(episode.ids.trakt) ?? false)
         EpisodeDetailsScreen(
             details: EpisodeDetails(episode: episode, showTitle: programme?.show.title,
-                                    showIMDbURL: programme?.show.ids.imdbURL),
+                                    showIMDbURL: programme?.show.ids.imdbURL ?? resolvedShowIMDbURL,
+                                    episodeIMDbURL: resolvedEpisodeIMDbURL),
             navigationTitle: "S\(episode.season) E\(episode.number)"
         ) {
             SharedEpisodeArtwork(tmdbID: tmdbID, episode: episode, posterPath: posterPath, width: 120)
@@ -690,6 +693,23 @@ struct SharedEpisodeDetails: View {
                 toggleWatched: { update([episode], .watched(row.watchedAt == nil)) },
                 toggleSkipped: { update([episode], .skipped(!row.skipped)) }
             )
+        }
+        .task(id: episode.ids.trakt) {
+            resolvedShowIMDbURL = nil
+            resolvedEpisodeIMDbURL = nil
+            let localShow = try? store.show(id: showID)
+            resolvedShowIMDbURL = localShow?.imdbURL
+            resolvedEpisodeIMDbURL = localShow?.episodes.first { $0.traktID == episode.ids.trakt }?.imdbURL
+            guard !PreviewEnvironment.isRunning, !store.settings.demoMode else { return }
+            let service = TraktService(auth: store.auth)
+            if episode.ids.imdbURL == nil && resolvedEpisodeIMDbURL == nil,
+               let episodes = try? await service.episodes(showID: showID), !Task.isCancelled {
+                resolvedEpisodeIMDbURL = episodes.first { $0.ids.trakt == episode.ids.trakt }?.ids.imdbURL
+            }
+            if programme?.show.ids.imdbURL == nil && resolvedShowIMDbURL == nil,
+               let show = try? await service.show(showID: showID), !Task.isCancelled {
+                resolvedShowIMDbURL = show.ids.imdbURL
+            }
         }
     }
 }

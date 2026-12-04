@@ -69,7 +69,7 @@ struct ManualProgrammeEditor: View {
             }
             if let message { Text(message).foregroundStyle(.red) }
         }
-        .navigationTitle(existing ? "Edit manual entry" : "Add placeholder")
+        .navigationTitle(existing ? "Edit manual entry" : "Add manual entry")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
@@ -154,30 +154,62 @@ struct ManualProgrammeRow: View {
 }
 
 struct ManualEntriesSection: View {
-    let entries: [ManualProgramme]
-    var listID: String?
+    var onSelectReview: (() -> Void)?
 
     var body: some View {
         Section {
-            NavigationLink {
-                ManualEntriesView()
-            } label: {
-                Text("Review placeholders")
-                    .foregroundStyle(.tint)
+            Group {
+                if let onSelectReview {
+                    Button(action: onSelectReview) {
+                        reviewLabel
+                    }
+                } else {
+                    NavigationLink {
+                        ManualEntriesView()
+                    } label: {
+                        reviewLabel
+                    }
+                }
             }
             .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
             .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
-            ForEach(entries) { entry in
-                NavigationLink {
-                    ManualProgrammeDetailView(id: entry.id, listID: listID)
-                } label: {
-                    ManualProgrammeRow(entry: entry)
-                }
-                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-                .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
-            }
         } header: {
-            Text("Placeholders")
+            Text("Manual entries")
+        }
+    }
+
+    private var reviewLabel: some View {
+        Text("Review manual entries")
+            .foregroundStyle(.tint)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct ManualEntryRows: View {
+    let entries: [ManualProgramme]
+    var listID: String?
+    var onSelectEntry: ((UUID) -> Void)?
+
+    var body: some View {
+        ForEach(entries) { entry in
+            Group {
+                if let onSelectEntry {
+                    Button { onSelectEntry(entry.id) } label: {
+                        ManualProgrammeRow(entry: entry)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    NavigationLink {
+                        ManualProgrammeDetailView(id: entry.id, listID: listID)
+                    } label: {
+                        ManualProgrammeRow(entry: entry)
+                    }
+                }
+            }
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+            .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
         }
     }
 }
@@ -190,8 +222,8 @@ struct ManualEntriesView: View {
         let locations = store.manualLocations
         ThemedList {
             Section {
-                ManualFeatureHeader(title: "Review placeholders",
-                    subtitle: "Review placeholders from My Shows and all your shared lists. Find Trakt matches and keep your dates up to date.",
+                ManualFeatureHeader(title: "Review manual entries",
+                    subtitle: "Review manual entries from My Shows and all your shared lists. Find Trakt matches and keep your dates up to date.",
                     systemImage: "calendar.badge.clock")
                 Button("Check all on Trakt", systemImage: "arrow.clockwise") {
                     Task { await store.manualLibrary.checkAll(store: store, automatic: false) }
@@ -202,7 +234,7 @@ struct ManualEntriesView: View {
                 if let error = store.manualLibrary.loadError { Text(error).foregroundStyle(.red) }
             }
             if locations.isEmpty {
-                ContentUnavailableView("No placeholders", systemImage: "calendar.badge.plus",
+                ContentUnavailableView("No manual entries", systemImage: "calendar.badge.plus",
                                        description: Text("Add a show or movie and the release date you heard about."))
             }
             ForEach(locations) { location in
@@ -216,9 +248,9 @@ struct ManualEntriesView: View {
                 .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
             }
         }
-        .navigationTitle("Review placeholders")
+        .navigationTitle("Review manual entries")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("Add placeholder", systemImage: "plus") { adding = true } }
+        .toolbar { Button("Add manual entry", systemImage: "plus") { adding = true } }
         .sheet(isPresented: $adding) { NavigationStack { ManualProgrammeEditor() } }
     }
 }
@@ -233,6 +265,8 @@ struct ManualProgrammeDetailView: View {
     @State private var working = false
     @State private var removing = false
     @State private var message: String?
+    @State private var imdbURL: URL?
+    @State private var episodeIMDbURLs: [Int: URL] = [:]
 
     var body: some View {
         let entry = store.manualProgramme(id: id, listID: listID)
@@ -240,6 +274,12 @@ struct ManualProgrammeDetailView: View {
             if let entry {
                 Section {
                     ManualProgrammeSummary(entry: entry)
+                    if let imdbURL {
+                        Link(destination: imdbURL) {
+                            Label(entry.kind == .movie ? "View movie on IMDb" : "View show on IMDb",
+                                  systemImage: "arrow.up.right.square")
+                        }
+                    }
                     Button("Edit dates and details", systemImage: "slider.horizontal.3") { editing = true }
                 }
                 if !entry.notes.isEmpty {
@@ -263,7 +303,9 @@ struct ManualProgrammeDetailView: View {
                 }
                 Section("Schedule") {
                     ForEach(entry.episodes) { release in
-                        ManualReleaseRow(entry: entry, release: release, listID: listID, working: $working, message: $message)
+                        ManualReleaseRow(entry: entry, release: release, listID: listID,
+                                         imdbURL: release.traktID.flatMap { episodeIMDbURLs[$0] },
+                                         working: $working, message: $message)
                     }
                 }
                 if listID == nil && !store.sharedShows.lists.isEmpty {
@@ -285,6 +327,9 @@ struct ManualProgrammeDetailView: View {
             if let message { Text(message).foregroundStyle(Color.readableSecondary) }
         }
         .disabled(working)
+        .task(id: entry?.traktID) {
+            await resolveIMDbURL(for: entry)
+        }
         .navigationTitle(entry?.title ?? "Manual entry")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $editing) {
@@ -309,6 +354,37 @@ struct ManualProgrammeDetailView: View {
         }
     }
 
+    private func resolveIMDbURL(for entry: ManualProgramme?) async {
+        imdbURL = nil
+        episodeIMDbURLs = [:]
+        guard let entry, let traktID = entry.traktID else { return }
+        if entry.kind == .show, let show = try? store.show(id: traktID) {
+            imdbURL = show.imdbURL
+            episodeIMDbURLs = Dictionary(show.episodes.compactMap { episode in
+                episode.imdbURL.map { (episode.traktID, $0) }
+            }, uniquingKeysWith: { first, _ in first })
+        }
+        guard !PreviewEnvironment.isRunning, !store.settings.demoMode else { return }
+        let service = TraktService(auth: store.auth)
+        let url: URL?
+        if entry.kind == .show {
+            if let episodes = try? await service.episodes(showID: traktID), !Task.isCancelled {
+                episodeIMDbURLs.merge(Dictionary(episodes.compactMap { episode in
+                    episode.ids.imdbURL.map { (episode.ids.trakt, $0) }
+                }, uniquingKeysWith: { first, _ in first })) { current, _ in current }
+            }
+            if let imdbURL {
+                url = imdbURL
+            } else {
+                url = try? await service.show(showID: traktID).ids.imdbURL
+            }
+        } else {
+            url = try? await service.manualMovie(id: traktID).ids.imdbURL
+        }
+        guard !Task.isCancelled else { return }
+        imdbURL = url
+    }
+
     private func run(_ action: @escaping () async throws -> Void) {
         working = true
         Task {
@@ -324,6 +400,7 @@ private struct ManualReleaseRow: View {
     let entry: ManualProgramme
     let release: ManualRelease
     let listID: String?
+    var imdbURL: URL? = nil
     @Binding var working: Bool
     @Binding var message: String?
 
@@ -339,6 +416,11 @@ private struct ManualReleaseRow: View {
                 Text("Trakt: \(day) · Your date: \(release.manualDay)").font(.caption)
             }
             Text(release.traktID == nil ? "Tracked manually" : "Matched to Trakt").font(.caption).foregroundStyle(Color.readableSecondary)
+            if let imdbURL, entry.kind == .show {
+                Link(destination: imdbURL) {
+                    Label("View episode on IMDb", systemImage: "arrow.up.right.square")
+                }
+            }
             Button(release.watchedAt == nil ? "Mark watched" : "Mark unwatched",
                    systemImage: release.watchedAt == nil ? "circle" : "checkmark.circle.fill") {
                 working = true
@@ -526,7 +608,7 @@ struct ManualCandidateRow: View {
 }
 
 #if DEBUG
-#Preview("Add a weekly placeholder") {
+#Preview("Add a weekly manual entry") {
     PreviewHost { _ in NavigationStack { ManualProgrammeEditor(title: "The Harbour Files") } }
 }
 #Preview("Add a movie date") {
@@ -545,7 +627,7 @@ struct ManualCandidateRow: View {
         }
     }
 }
-#Preview("Shared placeholder details") {
+#Preview("Shared manual entry details") {
     PreviewHost { data in
         if let entry = data.list.manualProgrammes.first {
             NavigationStack { ManualProgrammeDetailView(id: entry.id, listID: data.list.id) }
@@ -555,7 +637,7 @@ struct ManualCandidateRow: View {
 #Preview("Possible Trakt matches") {
     PreviewHost { _ in NavigationStack { ManualMatchView(entry: ManualDemoData.entries()[0], listID: nil) } }
 }
-#Preview("Placeholder row at large text") {
+#Preview("Manual entry row at large text") {
     PreviewHost { _ in
         ManualProgrammeRow(entry: ManualDemoData.entries()[0], subtitle: "10 weekly episodes")
             .padding().environment(\.dynamicTypeSize, .accessibility3)

@@ -12,7 +12,7 @@ struct EpisodeDetails {
     let episodeIMDbURL: URL?
     let showIMDbURL: URL?
 
-    init(episode: Episode) {
+    init(episode: Episode, episodeIMDbURL: URL? = nil, showIMDbURL: URL? = nil) {
         title = episode.title
         showTitle = episode.show?.title
         season = episode.season
@@ -20,11 +20,11 @@ struct EpisodeDetails {
         firstAired = episode.firstAired
         runtime = episode.runtime
         overview = episode.overview
-        episodeIMDbURL = episode.imdbURL
-        showIMDbURL = episode.show?.imdbURL
+        self.episodeIMDbURL = episode.imdbURL ?? episodeIMDbURL
+        self.showIMDbURL = episode.show?.imdbURL ?? showIMDbURL
     }
 
-    init(episode: RemoteEpisode, showTitle: String?, showIMDbURL: URL?) {
+    init(episode: RemoteEpisode, showTitle: String?, showIMDbURL: URL?, episodeIMDbURL: URL? = nil) {
         title = episode.title ?? String(localized: "Episode")
         self.showTitle = showTitle
         season = episode.season
@@ -32,7 +32,7 @@ struct EpisodeDetails {
         firstAired = Dates.parse(episode.firstAired)
         runtime = episode.runtime
         overview = episode.overview ?? ""
-        episodeIMDbURL = episode.ids.imdbURL
+        self.episodeIMDbURL = episode.ids.imdbURL ?? episodeIMDbURL
         self.showIMDbURL = showIMDbURL
     }
 }
@@ -106,9 +106,14 @@ struct EpisodeSummarySection<Artwork: View>: View {
                     Text("\(runtime) minutes")
                 }
             }
-            if let imdbURL = details.episodeIMDbURL ?? details.showIMDbURL {
+            if let imdbURL = details.episodeIMDbURL {
                 Link(destination: imdbURL) {
-                    Label(details.episodeIMDbURL != nil ? "View episode on IMDb" : "View show on IMDb", systemImage: "arrow.up.right.square")
+                    Label("View episode on IMDb", systemImage: "arrow.up.right.square")
+                }
+            }
+            if let imdbURL = details.showIMDbURL, imdbURL != details.episodeIMDbURL {
+                Link(destination: imdbURL) {
+                    Label("View show on IMDb", systemImage: "arrow.up.right.square")
                 }
             }
         }

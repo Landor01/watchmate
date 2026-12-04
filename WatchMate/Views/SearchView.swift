@@ -30,7 +30,7 @@ struct SearchView: View {
                 if let artworkMessage { Text(artworkMessage).font(.caption).foregroundStyle(Color.readableSecondary) }
                 if !searching && !loadingAvailability && results.isEmpty && movieResults.isEmpty && query.count >= 2 && message == nil {
                     Text("No matches found.")
-                    NavigationLink("Add this title as a placeholder") { ManualProgrammeEditor(title: query, kind: kind) }
+                    NavigationLink("Add this title as a manual entry") { ManualProgrammeEditor(title: query, kind: kind) }
                 }
                 ForEach(movieResults) { movie in
                     SelectionNavigationLink {
@@ -113,7 +113,7 @@ struct SearchView: View {
                 NavigationLink {
                     ManualProgrammeEditor(title: query, kind: kind)
                 } label: {
-                    Text("Add placeholder")
+                    Text("Add manual entry")
                         .foregroundStyle(.tint)
                 }
                 .frame(minHeight: 44, alignment: .leading)
@@ -196,6 +196,7 @@ private struct SearchProgrammeDetailView: View {
     @Query(filter: #Predicate<Show> { $0.isFollowing }) private var followedShows: [Show]
     let show: RemoteShow
     @State private var details: CatalogueDetails?
+    @State private var resolvedIMDbURL: URL?
     @State private var loading = false
     @State private var message: String?
 
@@ -226,6 +227,11 @@ private struct SearchProgrammeDetailView: View {
                     else { Label("Add to My Shows", systemImage: "plus") }
                 }
                 .disabled(added || store.busy)
+                if let url = show.ids.imdbURL ?? resolvedIMDbURL {
+                    Link(destination: url) {
+                        Label("View show on IMDb", systemImage: "arrow.up.right.square")
+                    }
+                }
             }
             if loading { ProgressView("Loading programme details…").centeredProgressMessage() }
             if let message { Text(message).foregroundStyle(Color.readableSecondary) }
@@ -237,6 +243,13 @@ private struct SearchProgrammeDetailView: View {
         }
         .navigationTitle(show.title)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: show.id) {
+            resolvedIMDbURL = nil
+            guard show.ids.imdbURL == nil, !PreviewEnvironment.isRunning, !store.settings.demoMode else { return }
+            let result = try? await TraktService(auth: store.auth).show(showID: show.id)
+            guard !Task.isCancelled else { return }
+            resolvedIMDbURL = result?.ids.imdbURL
+        }
         .task(id: store.settings.region) {
             guard let tmdbID = show.ids.tmdb else { return }
             loading = true

@@ -32,6 +32,21 @@ struct ManualProgramme: Codable, Identifiable, Equatable {
         return !Set(episodes.map(\.id)).isDisjoint(with: other.episodes.map(\.id))
     }
 
+    enum ListGroup {
+        case toWatch, upToDate, completed
+    }
+
+    func listGroup(now: Date = Date(), includeSpecials: Bool) -> ListGroup {
+        let states = episodes.map {
+            EpisodeState(season: $0.season, number: $0.number, firstAired: $0.date,
+                         watched: $0.watchedAt != nil, skipped: false)
+        }
+        let includeAll = kind == .movie || includeSpecials
+        if EpisodeRules.isComplete(states, includeSpecials: includeAll) { return .completed }
+        if EpisodeRules.isUpToDate(states, now: now, includeSpecials: includeAll) { return .upToDate }
+        return .toWatch
+    }
+
     var hasUnmatchedReleases: Bool { episodes.contains { $0.traktID == nil } }
 
     func needsCheck(automatic: Bool, now: Date = Date()) -> Bool {

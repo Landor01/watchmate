@@ -11,6 +11,25 @@ struct ManualProgrammeTests {
         return calendar
     }
 
+    @Test func manualEntriesFollowViewingProgressGroups() throws {
+        let now = try #require(ManualSchedule.date("2026-06-15"))
+        var entry = ManualProgramme(title: "Example")
+        entry.episodes = [ManualRelease(season: 1, number: 1, title: "One", manualDay: "2026-06-14"),
+                          ManualRelease(season: 1, number: 2, title: "Two", manualDay: "2026-06-16")]
+        #expect(entry.listGroup(now: now, includeSpecials: false) == .toWatch)
+        entry.episodes[0].watchedAt = now
+        #expect(entry.listGroup(now: now, includeSpecials: false) == .upToDate)
+        entry.episodes[1].watchedAt = now
+        #expect(entry.listGroup(now: now, includeSpecials: false) == .completed)
+        entry.episodes.append(ManualRelease(season: 0, number: 1, title: "Special", manualDay: "2026-06-14"))
+        #expect(entry.listGroup(now: now, includeSpecials: false) == .completed)
+        #expect(entry.listGroup(now: now, includeSpecials: true) == .toWatch)
+        entry.kind = .movie
+        #expect(entry.listGroup(now: now, includeSpecials: false) == .toWatch)
+        entry.episodes = []
+        #expect(entry.listGroup(now: now, includeSpecials: false) == .toWatch)
+    }
+
     @Test func sharedMembershipHidesLegacyCopiesButNotUnrelatedTitles() throws {
         let library = ManualLibrary(inMemory: true)
         library.activate(scope: "test")

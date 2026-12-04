@@ -33,7 +33,7 @@ enum ManualDemoData {
     static func shared(now: Date = Date()) -> ManualProgramme {
         var entry = entries(now: now)[0]
         entry.title = "Our Friday Mystery"
-        entry.notes = "Demo shared placeholder. Progress is shared within this list."
+        entry.notes = "Demo shared manual entry. Progress is shared within this list."
         if !entry.episodes.isEmpty { entry.episodes[0].watchedAt = now }
         return entry
     }

@@ -49,6 +49,19 @@ struct SharedProgrammeProgressTests {
         #expect(!SharedDiscoveryEntry.scheduled(entries).contains { $0.episode.ids.trakt == 99 })
     }
 
+    @Test func sharedToWatchRequiresAnAiredUnwatchedUnskippedEpisode() {
+        let states = [
+            EpisodeState(season: 1, number: 1, firstAired: now.addingTimeInterval(-86_400), watched: true, skipped: false),
+            EpisodeState(season: 1, number: 2, firstAired: now.addingTimeInterval(-86_400), watched: false, skipped: true),
+            EpisodeState(season: 1, number: 3, firstAired: now.addingTimeInterval(86_400), watched: false, skipped: false),
+            EpisodeState(season: 1, number: 4, firstAired: nil, watched: false, skipped: false)
+        ]
+        #expect(EpisodeRules.waiting(states, now: now, includeSpecials: false).isEmpty)
+        #expect(EpisodeRules.waiting(states, now: now.addingTimeInterval(86_400), includeSpecials: false).map(\.number) == [3])
+        let aired = EpisodeState(season: 1, number: 5, firstAired: now.addingTimeInterval(-86_400), watched: false, skipped: false)
+        #expect(EpisodeRules.waiting(states + [aired], now: now, includeSpecials: false).map(\.number) == [5])
+    }
+
     @Test func seasonOrderSeparatesReadyUpcomingAndCompleted() {
         let episodes = [episode(1, season: 1), episode(2, season: 2), episode(3, season: 3, future: true), episode(4, season: 4)]
         let show = programme(watched: [SharedEpisode(id: 1, season: 1, number: 1, watchedAt: now)], skipped: [4])

@@ -9,11 +9,21 @@ struct ComingSoonView: View {
     @Query(Show.followed) private var shows: [Show]
     @AppStorage("comingSoonCalendar") private var calendarMode = true
     @State private var selectedDate = AppStoreScreenshotMode.calendarDate
+    @State private var listDays = 30
     @State private var isHingeFullyOpen = false
     @State private var addingManual = false
     @State private var calendarHasScrolledAbove = false
 
     @State private var sharedCatalogue = SharedDiscoveryCatalogue()
+
+    private var timeframePicker: some View {
+        Picker("Timeframe", selection: $listDays) {
+            Text("30 days").tag(30)
+            Text("60 days").tag(60)
+            Text("90 days").tag(90)
+            Text("All available").tag(0)
+        }
+    }
 
     private var scheduledEntries: [ScheduledProgramme] {
         let personal = shows.filter {
@@ -60,11 +70,12 @@ struct ComingSoonView: View {
 
     var body: some View {
         let entries = scheduledEntries
-        let dates = Set(entries.map { calendar.startOfDay(for: $0.date) })
+        let catalogueDates = Set(entries.filter { $0.manual == nil }.map { calendar.startOfDay(for: $0.date) })
+        let manualDates = Set(entries.filter { $0.manual != nil }.map { calendar.startOfDay(for: $0.date) })
         let now = Date()
-        let end = calendar.date(byAdding: .day, value: 30, to: calendar.startOfDay(for: now)) ?? now
+        let end = calendar.date(byAdding: .day, value: listDays, to: calendar.startOfDay(for: now)) ?? now
         let visibleEntries = entries.filter {
-            calendarMode ? calendar.isDate($0.date, inSameDayAs: selectedDate) : (!AirDates.hasAired($0.date, now: now) && $0.date <= end)
+            calendarMode ? calendar.isDate($0.date, inSameDayAs: selectedDate) : (!AirDates.hasAired($0.date, now: now) && (listDays == 0 || $0.date <= end))
         }
         GeometryReader { geometry in
             let insets = geometry.safeAreaInsets
@@ -89,7 +100,7 @@ struct ComingSoonView: View {
                 HStack(spacing: 0) {
                     LandscapeCalendarPanel(
                         selectedDate: $selectedDate,
-                        scheduledDates: dates
+                        scheduledDates: catalogueDates, manualDates: manualDates
                     )
                     .frame(width: calendarWidth)
 
@@ -119,7 +130,7 @@ struct ComingSoonView: View {
                     if let message = sharedCatalogue.message { Text(message).foregroundStyle(Color.readableSecondary) }
                     if calendarMode {
                         Section {
-                            ProgrammeCalendar(selectedDate: $selectedDate, scheduledDates: dates)
+                            ProgrammeCalendar(selectedDate: $selectedDate, scheduledDates: catalogueDates, manualDates: manualDates)
                                 .onGeometryChange(for: Bool.self) { proxy in
                                     proxy.frame(in: .named("comingSoonViewport")).maxY <= 0
                                 } action: { hasScrolledAbove in
@@ -128,8 +139,28 @@ struct ComingSoonView: View {
                         }
                         ScheduledDateSection(entries: visibleEntries)
                     } else {
-                        Section("Next 30 days") {
+                        Section {
+                            ViewThatFits(in: .horizontal) {
+                                timeframePicker
+                                    .pickerStyle(.segmented)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .hidden()
+                                    .frame(maxWidth: .infinity)
+                                    .overlay {
+                                        timeframePicker.pickerStyle(.segmented)
+                                    }
+                                timeframePicker
+                                    .pickerStyle(.menu)
+                            }
+                        }
+                        Section {
                             ScheduledProgrammeRows(entries: visibleEntries, calendarMode: false)
+                        } header: {
+                            if listDays == 0 {
+                                Text("All upcoming")
+                            } else {
+                                Text("Next \(listDays) days")
+                            }
                         }
                     }
                 }
@@ -179,7 +210,7 @@ struct ComingSoonView: View {
                     NavigationLink {
                         ManualEntriesView()
                     } label: {
-                        Label("Review placeholders", systemImage: "calendar.badge.clock")
+                        Label("Review manual entries", systemImage: "calendar.badge.clock")
                     }
                     .labelStyle(.iconOnly)
                 }
@@ -201,7 +232,7 @@ struct ComingSoonView: View {
                     NavigationLink {
                         ManualEntriesView()
                     } label: {
-                        Label("Review placeholders", systemImage: "calendar.badge.clock")
+                        Label("Review manual entries", systemImage: "calendar.badge.clock")
                     }
                     .labelStyle(.iconOnly)
                 }
@@ -240,13 +271,14 @@ private struct LandscapeCalendarPanel: View {
     @Environment(\.colorScheme) private var colorScheme
     @Binding var selectedDate: Date
     let scheduledDates: Set<Date>
+    let manualDates: Set<Date>
 
     var body: some View {
         let theme = AppTheme(rawValue: themeValue) ?? .system
         ScrollView {
             ProgrammeCalendar(
                 selectedDate: $selectedDate,
-                scheduledDates: scheduledDates
+                scheduledDates: scheduledDates, manualDates: manualDates
             )
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
@@ -284,6 +316,7 @@ private struct ScheduledProgramme: Identifiable {
 }
 
 private struct ScheduledProgrammeRows: View {
+    @Environment(AppStore.self) private var store
     let entries: [ScheduledProgramme]
     let calendarMode: Bool
 
@@ -302,7 +335,7 @@ private struct ScheduledProgrammeRows: View {
                             ManualProgrammeDetailView(id: manual.programme.id, listID: manual.listID)
                         } label: {
                             ManualProgrammeRow(entry: manual.programme,
-                                subtitle: manual.programme.kind == .movie ? entry.date.formatted(date: .abbreviated, time: .omitted) : "S\(release.season) E\(release.number) · \(entry.date.formatted(date: .abbreviated, time: .omitted))")
+                                subtitle: manualSubtitle(manual, release: release, date: entry.date))
                         }
                     } else if let shared = entry.shared {
                         SharedDiscoveryRow(entry: shared)
@@ -322,6 +355,14 @@ private struct ScheduledProgrammeRows: View {
             }
         }
     }
+
+    private func manualSubtitle(_ location: ManualLocation, release: ManualRelease, date: Date) -> String {
+        let dateText = date.formatted(date: .abbreviated, time: .omitted)
+        let releaseText = location.programme.kind == .movie ? dateText : "S\(release.season) E\(release.number) · \(dateText)"
+        guard let listID = location.listID,
+              let name = store.sharedShows.lists.first(where: { $0.id == listID })?.name else { return releaseText }
+        return "\(name) · \(releaseText)"
+    }
 }
 
 private struct ProgrammeCalendar: View {
@@ -329,6 +370,7 @@ private struct ProgrammeCalendar: View {
     @Environment(\.calendar) private var calendar
     @Binding var selectedDate: Date
     let scheduledDates: Set<Date>
+    let manualDates: Set<Date>
 
     // Calendar arithmetic preserves local day boundaries across daylight-saving changes.
     private var days: [Date] {
@@ -362,11 +404,11 @@ private struct ProgrammeCalendar: View {
             }
             if dynamicTypeSize.isAccessibilitySize {
                 ScrollView(.horizontal) {
-                    ProgrammeCalendarGrid(dates: dates, selectedDate: $selectedDate, scheduledDates: scheduledDates)
+                    ProgrammeCalendarGrid(dates: dates, selectedDate: $selectedDate, scheduledDates: scheduledDates, manualDates: manualDates)
                         .fixedSize(horizontal: true, vertical: false)
                 }
             } else {
-                ProgrammeCalendarGrid(dates: dates, selectedDate: $selectedDate, scheduledDates: scheduledDates)
+                ProgrammeCalendarGrid(dates: dates, selectedDate: $selectedDate, scheduledDates: scheduledDates, manualDates: manualDates)
             }
             Button("Today") { selectedDate = Date() }
                 .frame(minHeight: 44)
@@ -387,6 +429,7 @@ private struct ProgrammeCalendarGrid: View {
     let dates: [Date]
     @Binding var selectedDate: Date
     let scheduledDates: Set<Date>
+    let manualDates: Set<Date>
 
     var body: some View {
         Grid(horizontalSpacing: dynamicTypeSize.isAccessibilitySize ? 8 : 0, verticalSpacing: 4) {
@@ -406,7 +449,8 @@ private struct ProgrammeCalendarGrid: View {
                             date: date,
                             selected: calendar.isDate(date, inSameDayAs: selectedDate),
                             inMonth: calendar.isDate(date, equalTo: selectedDate, toGranularity: .month),
-                            scheduled: scheduledDates.contains(calendar.startOfDay(for: date))
+                            scheduled: scheduledDates.contains(calendar.startOfDay(for: date)),
+                            manuallyScheduled: manualDates.contains(calendar.startOfDay(for: date))
                         ) {
                             selectedDate = date
                         }
@@ -425,7 +469,15 @@ private struct CalendarDateButton: View {
     let selected: Bool
     let inMonth: Bool
     let scheduled: Bool
+    let manuallyScheduled: Bool
     let select: () -> Void
+
+    private var accessibilitySchedule: LocalizedStringResource {
+        if scheduled && manuallyScheduled { return "Catalogue and manual entries scheduled" }
+        if scheduled { return "Catalogue programmes scheduled" }
+        if manuallyScheduled { return "Manual entries scheduled" }
+        return "No programmes scheduled"
+    }
 
     var body: some View {
         let selectedForeground: Color = colorScheme == .dark ? .black : .white
@@ -434,10 +486,17 @@ private struct CalendarDateButton: View {
                 Text(date, format: .dateTime.day())
                     .font(.body)
                     .fontWeight(calendar.isDateInToday(date) ? .bold : .regular)
-                Circle()
-                    .fill(selected ? selectedForeground : themeAccent)
-                    .frame(width: 5, height: 5)
-                    .opacity(scheduled ? 1 : 0)
+                HStack(spacing: 3) {
+                    if scheduled {
+                        Circle().fill(.blue).frame(width: 5, height: 5)
+                    }
+                    if manuallyScheduled {
+                        Circle().fill(.orange).frame(width: 5, height: 5)
+                    }
+                }
+                .frame(minWidth: 13, minHeight: 5)
+                .background(selected && (scheduled || manuallyScheduled) ? Color.white : Color.clear,
+                            in: Capsule())
             }
             .frame(maxWidth: .infinity)
             .frame(minWidth: 44, minHeight: 44)
@@ -446,7 +505,7 @@ private struct CalendarDateButton: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
-        .accessibilityValue(scheduled ? "Programmes scheduled" : "No programmes scheduled")
+        .accessibilityValue(accessibilitySchedule)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -461,19 +520,19 @@ private struct CalendarDateButton: View {
 
 #Preview("Calendar") {
     PreviewHost { data in
-        ProgrammeCalendar(selectedDate: .constant(DemoLibrary.calendarDate), scheduledDates: [DemoLibrary.calendarDate]).padding()
+        ProgrammeCalendar(selectedDate: .constant(DemoLibrary.calendarDate), scheduledDates: [DemoLibrary.calendarDate], manualDates: [DemoLibrary.calendarDate]).padding()
     }
 }
 
 #Preview("Landscape calendar") {
     PreviewHost { data in
-        LandscapeCalendarPanel(selectedDate: .constant(DemoLibrary.calendarDate), scheduledDates: [DemoLibrary.calendarDate])
+        LandscapeCalendarPanel(selectedDate: .constant(DemoLibrary.calendarDate), scheduledDates: [DemoLibrary.calendarDate], manualDates: [DemoLibrary.calendarDate])
     }
 }
 
 #Preview("Calendar date") {
     PreviewHost { data in
-        CalendarDateButton(date: DemoLibrary.calendarDate, selected: true, inMonth: true, scheduled: true, select: {})
+        CalendarDateButton(date: DemoLibrary.calendarDate, selected: true, inMonth: true, scheduled: true, manuallyScheduled: true, select: {})
     }
 }
 

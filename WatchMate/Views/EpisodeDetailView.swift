@@ -1,10 +1,14 @@
 import SwiftUI
 
 struct EpisodeDetailView: View {
+    @Environment(AppStore.self) private var store
+    @State private var resolvedEpisodeIMDbURL: URL?
+    @State private var resolvedShowIMDbURL: URL?
     let episode: Episode
 
     var body: some View {
-        EpisodeDetailsScreen(details: EpisodeDetails(episode: episode), navigationTitle: episode.label) {
+        EpisodeDetailsScreen(details: EpisodeDetails(episode: episode, episodeIMDbURL: resolvedEpisodeIMDbURL,
+                                                     showIMDbURL: resolvedShowIMDbURL), navigationTitle: episode.label) {
             if let show = episode.show {
                 EpisodeArtworkView(show: show, episode: episode, width: 120, adaptsToImage: true)
             }
@@ -12,6 +16,18 @@ struct EpisodeDetailView: View {
             EpisodeStreamingSection(show: episode.show)
         } watching: {
             EpisodeViewingSection(episode: episode)
+        }
+        .task(id: episode.traktID) {
+            resolvedEpisodeIMDbURL = nil
+            resolvedShowIMDbURL = nil
+            guard let show = episode.show, !PreviewEnvironment.isRunning, !store.settings.demoMode else { return }
+            let service = TraktService(auth: store.auth)
+            if episode.imdbURL == nil, let episodes = try? await service.episodes(showID: show.traktID), !Task.isCancelled {
+                resolvedEpisodeIMDbURL = episodes.first { $0.ids.trakt == episode.traktID }?.ids.imdbURL
+            }
+            if show.imdbURL == nil, let remote = try? await service.show(showID: show.traktID), !Task.isCancelled {
+                resolvedShowIMDbURL = remote.ids.imdbURL
+            }
         }
     }
 }

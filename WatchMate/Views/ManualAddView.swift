@@ -29,7 +29,7 @@ struct ManualAddView: View {
             } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Add a placeholder").font(.headline)
+                        Text("Add a manual entry").font(.headline)
                         Text("Set your own release dates").font(.caption).foregroundStyle(Color.readableSecondary)
                     }
                 } icon: { Image(systemName: "calendar.badge.plus").foregroundStyle(.tint) }
@@ -61,7 +61,7 @@ struct ManualAddView: View {
                 try Task.checkCancellation()
                 results = found
                 searching = false
-                if found.isEmpty { message = "No matches found. You can still add a placeholder." }
+                if found.isEmpty { message = "No matches found. You can still add a manual entry." }
             } catch {
                 if !Task.isCancelled { message = error.localizedDescription; searching = false }
             }

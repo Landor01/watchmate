@@ -128,13 +128,19 @@ struct SharedShowsView: View {
     }
 }
 
+private enum SharedListSelection: Equatable {
+    case programme(Int)
+    case manualEntry(UUID)
+    case reviewManualEntries
+}
+
 /// Adapts the contents of a selected shared list, leaving the shared-list picker single-column.
 struct HouseholdListDetailView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @State private var selectedShowID: Int?
+    @State private var selection: SharedListSelection?
     @State private var preferredCompactColumn: NavigationSplitViewColumn = .sidebar
     let listID: String
     let onBack: () -> Void
@@ -148,14 +154,22 @@ struct HouseholdListDetailView: View {
                 HouseholdListView(
                     listID: listID,
                     usesTwoColumns: usesTwoColumns,
-                    selectedShowID: selectedShowID,
+                    selectedShowID: { if case .programme(let id) = selection { return id }; return nil }(),
+                    onSelectManualEntry: { id in
+                        selection = .manualEntry(id)
+                        preferredCompactColumn = .detail
+                    },
+                    onSelectReview: {
+                        selection = .reviewManualEntries
+                        preferredCompactColumn = .detail
+                    },
                     onSelectProgramme: { showID in
-                        selectedShowID = showID
+                        selection = .programme(showID)
                         preferredCompactColumn = .detail
                     },
                     onDefaultProgramme: { showID in
-                        if selectedShowID == nil {
-                            selectedShowID = showID
+                        if selection == nil {
+                            selection = .programme(showID)
                         }
                     }
                 )
@@ -175,7 +189,7 @@ struct HouseholdListDetailView: View {
                     }
                 }
             } detail: {
-                SharedProgrammeDetailView(listID: listID, showID: selectedShowID,
+                SharedProgrammeDetailView(listID: listID, selection: selection,
                                           showsNavigationTitle: !usesTwoColumns,
                                           onBackToProgrammes: {
                                               preferredCompactColumn = .sidebar
@@ -214,19 +228,25 @@ private struct SharedProgrammeDetailView: View {
     @Environment(AppStore.self) private var store
     @State private var programmePath = NavigationPath()
     let listID: String
-    let showID: Int?
+    let selection: SharedListSelection?
     let showsNavigationTitle: Bool
     let onBackToProgrammes: () -> Void
 
     var body: some View {
         NavigationStack(path: $programmePath) {
             Group {
-                if let showID {
+                switch selection {
+                case .programme(let showID):
                     SharedProgrammeView(listID: listID, showID: showID,
                                         showsNavigationTitle: showsNavigationTitle,
                                         onBackToProgrammes: showsNavigationTitle ? onBackToProgrammes : nil)
                         .id(showID)
-                } else {
+                case .manualEntry(let id):
+                    ManualProgrammeDetailView(id: id, listID: listID)
+                        .id(id)
+                case .reviewManualEntries:
+                    ManualEntriesView()
+                case nil:
                     ContentUnavailableView("No programmes", systemImage: "tv",
                                            description: Text("Add a programme to this shared list to see its details."))
                 }
@@ -234,7 +254,7 @@ private struct SharedProgrammeDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
         }
-        .onChange(of: showID) { _, _ in
+        .onChange(of: selection) { _, _ in
             programmePath = NavigationPath()
         }
         // Reserve header space without clipping the list at the header's lower edge.
@@ -258,6 +278,8 @@ private struct HouseholdListView: View {
     let listID: String
     var usesTwoColumns = false
     var selectedShowID: Int? = nil
+    var onSelectManualEntry: ((UUID) -> Void)? = nil
+    var onSelectReview: (() -> Void)? = nil
     var onSelectProgramme: ((Int) -> Void)? = nil
     var onDefaultProgramme: ((Int) -> Void)? = nil
     @State private var adding = false
@@ -296,24 +318,31 @@ private struct HouseholdListView: View {
                         .disabled(store.busy)
                     }
                 }
-                ManualEntriesSection(entries: list.manualProgrammes, listID: list.id)
+                ManualEntriesSection(onSelectReview: usesTwoColumns ? onSelectReview : nil)
                 if list.programmes.isEmpty && list.manualProgrammes.isEmpty {
                     Text("Add programmes from My Shows or search for something new.")
                 }
                 let groups = programmeGroups(in: list)
-                if !groups.active.isEmpty {
+                let manualGroups = list.manualProgrammes.map { ($0, $0.listGroup(includeSpecials: store.settings.includeSpecials)) }
+                let activeManual = manualGroups.filter { $0.1 == .toWatch }.map(\.0)
+                let upToDateManual = manualGroups.filter { $0.1 == .upToDate }.map(\.0)
+                let completedManual = manualGroups.filter { $0.1 == .completed }.map(\.0)
+                if !groups.active.isEmpty || !activeManual.isEmpty {
                     Section("To watch") {
                         programmeRows(groups.active, in: list)
+                        ManualEntryRows(entries: activeManual, listID: list.id, onSelectEntry: usesTwoColumns ? onSelectManualEntry : nil)
                     }
                 }
-                if !groups.upToDate.isEmpty {
+                if !groups.upToDate.isEmpty || !upToDateManual.isEmpty {
                     Section("Up to date") {
                         programmeRows(groups.upToDate, in: list)
+                        ManualEntryRows(entries: upToDateManual, listID: list.id, onSelectEntry: usesTwoColumns ? onSelectManualEntry : nil)
                     }
                 }
-                if !groups.completed.isEmpty {
+                if !groups.completed.isEmpty || !completedManual.isEmpty {
                     Section("Completed") {
                         programmeRows(groups.completed, in: list)
+                        ManualEntryRows(entries: completedManual, listID: list.id, onSelectEntry: usesTwoColumns ? onSelectManualEntry : nil)
                     }
                 }
             } else if store.sharedShows.loading || !checkedMissingList {
@@ -471,7 +500,7 @@ private struct HouseholdListView: View {
             }
             if EpisodeRules.isComplete(states, includeSpecials: store.settings.includeSpecials) {
                 completed.append(programme)
-            } else if EpisodeRules.isUpToDate(states, now: now, includeSpecials: store.settings.includeSpecials) {
+            } else if EpisodeRules.waiting(states, now: now, includeSpecials: store.settings.includeSpecials).isEmpty {
                 upToDate.append(programme)
             } else {
                 active.append(programme)
@@ -642,6 +671,9 @@ struct SharedProgrammePicker: View {
     @Query(sort: \Show.title) private var shows: [Show]
     let list: HouseholdList
     var initialShow: RemoteShow? = nil
+    @State private var kind: ManualMediaKind = .show
+    @State private var movieResults: [ManualCandidate] = []
+    @FocusState private var isSearchFocused: Bool
     @State private var query = ""
     @State private var results: [RemoteShow] = []
     @State private var working = false
@@ -664,15 +696,15 @@ struct SharedProgrammePicker: View {
                     .font(.subheadline).foregroundStyle(Color.readableSecondary)
             }
             NavigationLink {
-                ManualProgrammeEditor(title: query, listID: list.id)
+                ManualProgrammeEditor(title: query, listID: list.id, kind: kind)
             } label: {
-                Text("Add placeholder")
+                Text("Add manual entry")
                     .foregroundStyle(.tint)
             }
             if working { ProgressView("Reading viewing history and sharing programme…").centeredProgressMessage() }
             if searching { ProgressView("Searching…").centeredProgressMessage() }
             if let message { Text(message).foregroundStyle(Color.readableSecondary) }
-            if query.isEmpty {
+            if query.isEmpty && kind == .show {
                 Section("Move from My Shows") {
                     ForEach(personal) { show in
                         Button {
@@ -690,6 +722,13 @@ struct SharedProgrammePicker: View {
                 }
             } else {
                 Section("Search results") {
+                    ForEach(movieResults) { movie in
+                        SelectionNavigationLink {
+                            ManualProgrammeEditor(listID: list.id, candidate: movie, kind: .movie)
+                        } label: {
+                            ManualCandidateRow(candidate: movie, kind: .movie)
+                        }
+                    }
                     ForEach(results) { show in
                         Button {
                             lastSelectedShowID = show.id
@@ -715,13 +754,47 @@ struct SharedProgrammePicker: View {
         }
         .disabled(working || store.busy)
         .navigationTitle("Add shared programmes")
-        .searchable(text: $query, prompt: "Search TV programmes")
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("Type", selection: $kind) {
+                    Text("TV shows").tag(ManualMediaKind.show)
+                    Text("Movies").tag(ManualMediaKind.movie)
+                }
+                .pickerStyle(.segmented)
+
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(Color.readableSecondary)
+                        .accessibilityHidden(true)
+                    TextField("Search shows or movies", text: $query)
+                        .focused($isSearchFocused)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                    if !query.isEmpty {
+                        Button("Clear search", systemImage: "xmark.circle.fill") {
+                            query = ""
+                            isSearchFocused = true
+                        }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(Color.readableSecondary)
+                    }
+                }
+                .padding(12)
+                .background(.background, in: RoundedRectangle(cornerRadius: 12))
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 12)
+            .background(.bar)
+        }
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(working) } }
         .interactiveDismissDisabled(working)
         .task { if let initialShow, !existingIDs.contains(initialShow.id) { selection = initialShow } }
-        .task(id: query) {
-            let searchQuery = query
+        .task(id: query + "|" + kind.rawValue) {
+            let searchQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
             results = []
+            movieResults = []
             message = nil
             searching = false
             guard searchQuery.count >= 2 else { return }
@@ -732,9 +805,19 @@ struct SharedProgrammePicker: View {
             do {
                 try await Task.sleep(for: .milliseconds(350))
                 searching = true
-                let found = try await TraktService(auth: store.auth).search(searchQuery)
-                try Task.checkCancellation()
-                results = found
+                let service = TraktService(auth: store.auth)
+                if kind == .movie {
+                    let found = try await service.searchManual(searchQuery, kind: .movie)
+                    try Task.checkCancellation()
+                    movieResults = found
+                } else {
+                    let found = try await service.search(searchQuery)
+                    try Task.checkCancellation()
+                    results = found
+                }
+                if results.isEmpty && movieResults.isEmpty {
+                    message = "No matches found. You can still add a manual entry."
+                }
             } catch {
                 // URLSession cancellation is a URLError, not necessarily CancellationError.
                 guard !Task.isCancelled,

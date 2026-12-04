@@ -11,6 +11,7 @@ struct ShowDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var completedSeasonsExpanded = false
     @State private var completionMessage: String?
+    @State private var resolvedIMDbURL: URL?
 
     private var seasonGroups: (ready: [Int], upcoming: [Int], completed: [Int]) {
         let episodes = show.episodes.filter { store.settings.includeSpecials || $0.season > 0 }
@@ -55,7 +56,7 @@ struct ShowDetailView: View {
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
                 if !show.overview.isEmpty { Text(show.overview).font(.subheadline) }
-                if let imdbURL = show.imdbURL {
+                if let imdbURL = show.imdbURL ?? resolvedIMDbURL {
                     Link(destination: imdbURL) {
                         Label("View show on IMDb", systemImage: "arrow.up.right.square")
                     }
@@ -125,7 +126,14 @@ struct ShowDetailView: View {
                 EpisodeDetailView(episode: episode)
             }
             .refreshable { await store.refresh(showIDs: [show.traktID]) }
-            .task(id: show.traktID) { await store.refreshShow(show) }
+            .task(id: show.traktID) {
+                resolvedIMDbURL = nil
+                await store.refreshShow(show)
+                guard show.imdbURL == nil, !PreviewEnvironment.isRunning, !store.settings.demoMode else { return }
+                let result = try? await TraktService(auth: store.auth).show(showID: show.traktID)
+                guard !Task.isCancelled else { return }
+                resolvedIMDbURL = result?.ids.imdbURL
+            }
             .task(id: show.tmdbID) {
                 guard let tmdbID = show.tmdbID, store.catalogue.configured else { return }
                 if let posters = try? await store.catalogue.seasonPosters(tmdbID: tmdbID), !Task.isCancelled {

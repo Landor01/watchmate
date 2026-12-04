@@ -91,7 +91,8 @@ final class SharedShows {
                     revision: key + ":" + String(id))
             }
             return HouseholdList(zoneID: CKRecordZone.ID(zoneName: key, ownerName: "demo"),
-                                 name: name, shared: false, programmes: programmes, manualProgrammes: [ManualDemoData.shared()])
+                                 name: name, shared: false, programmes: programmes,
+                                 manualProgrammes: key == "demo-friday" ? [ManualDemoData.shared()] : [])
         }
     }
 

@@ -103,7 +103,7 @@ struct UpNextView: View {
             summaryLayout {
                 let count = entries.reduce(0) { $0 + $1.waitingCount } + sharedWaiting.count
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("^[\(count) episode](inflect: true) left to watch")
+                    Text("^[\(count) episode](inflect: true) available to watch")
                         .font(.headline)
                         .foregroundStyle(Color.readableSecondary)
                     Label {
@@ -135,7 +135,7 @@ struct UpNextView: View {
                 await store.prepareUpNext()
             }
         }
-        .navigationTitle("Up Next").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Watch Now").navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await store.refresh(showIDs: Set(personalShows.filter { !store.waiting($0).isEmpty || ($0.seriesStatus != "Ended" && $0.seriesStatus != "Canceled") }.map(\.traktID)))
             await store.refreshSharedShows()
@@ -220,8 +220,12 @@ struct MyShowsView: View {
         let upToDateShows = personalShows.filter { upToDateIDs.contains($0.traktID) }
         let completedShows = personalShows.filter { completedIDs.contains($0.traktID) }
         let firstShow = activeShows.first ?? upToDateShows.first ?? completedShows.first
+        let manualGroups = store.personalManualEntries.map { ($0, $0.listGroup(now: now, includeSpecials: store.settings.includeSpecials)) }
+        let activeManual = manualGroups.filter { $0.1 == .toWatch }.map(\.0)
+        let upToDateManual = manualGroups.filter { $0.1 == .upToDate }.map(\.0)
+        let completedManual = manualGroups.filter { $0.1 == .completed }.map(\.0)
         ThemedList {
-            ManualEntriesSection(entries: store.personalManualEntries)
+            ManualEntriesSection()
             if personalShows.isEmpty && store.personalManualEntries.isEmpty {
                 ContentUnavailableView(
                     "Your shows live here",
@@ -231,19 +235,22 @@ struct MyShowsView: View {
                         : Text("Tap + to find and add programmes, or connect Trakt in Settings to import your history and watchlist.")
                 )
             }
-            if !activeShows.isEmpty {
+            if !activeShows.isEmpty || !activeManual.isEmpty {
                 Section("To watch") {
                     showRows(activeShows)
+                    ManualEntryRows(entries: activeManual)
                 }
             }
-            if !upToDateShows.isEmpty {
+            if !upToDateShows.isEmpty || !upToDateManual.isEmpty {
                 Section("Up to date") {
                     showRows(upToDateShows)
+                    ManualEntryRows(entries: upToDateManual)
                 }
             }
-            if !completedShows.isEmpty {
+            if !completedShows.isEmpty || !completedManual.isEmpty {
                 Section("Completed") {
                     showRows(completedShows)
+                    ManualEntryRows(entries: completedManual)
                 }
             }
         }.navigationTitle("My Shows").navigationBarTitleDisplayMode(.inline).refreshable { await store.refresh() }
@@ -295,7 +302,7 @@ struct MyShowsView: View {
 
 #if DEBUG
 
-#Preview("Up Next") {
+#Preview("Watch Now") {
     PreviewHost { data in
         NavigationStack { UpNextView() }
     }

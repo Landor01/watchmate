@@ -10,21 +10,15 @@ struct WhatsNewView: View {
 
     // Release highlights. Give each feature a unique, stable ID when updating future releases.
     static let defaultItems: [Item] = [
-        Item(id: "manual-release-schedules", systemImage: "calendar.badge.plus",
-             title: "Add your own release dates",
-             detail: "In Coming Soon, tap + to add a show or movie. Search for a title or add a placeholder for a new show, missing season or movie. Plan daily, weekly or fortnightly episodes, or a whole season arriving on one day."),
-        Item(id: "placeholder-trakt-review", systemImage: "magnifyingglass",
-             title: "Find the match when it arrives",
-             detail: "Open Review placeholders from the Placeholders section in My Shows or a shared list, or from the calendar-and-clock button in Coming Soon. Review all personal and shared schedules and choose Check all on Trakt. Enable Check Trakt automatically for daily checks while the app is active. Review possible matches yourself; your dates stay in place until you choose Use Trakt date."),
-        Item(id: "manual-shared-progress", systemImage: "person.2",
-             title: "Track placeholders together",
-             detail: "Move placeholders from My Shows to a shared list with their schedule and progress intact. They return to My Shows when removed from their last shared list. Copy watched progress to Trakt once the episodes have matches."),
-        Item(id: "show-and-movie-search", systemImage: "magnifyingglass",
-             title: "Search shows and movies",
-             detail: "Tap + in My Shows to start typing. Choose TV shows or Movies above the search field, browse results below, or choose Add placeholder to enter your own release dates."),
-        Item(id: "settings-tab-and-help", systemImage: "gearshape",
-             title: "Settings has its own tab",
-             detail: "Find Settings after Shared Shows, with your profile photo or a cog as its icon. Coming Soon keeps its view and calendar actions at the top. Explanations of dates, availability and progress are together in Help.")
+        Item(id: "manual-entries", systemImage: "calendar.badge.clock",
+             title: "Your dates, alongside your shows",
+             detail: "Add manual entries for shows and movies, set your own release dates and track watched progress. They appear under To watch, Up to date or Completed in My Shows and shared lists. Review and match them with Trakt when details become available. In the calendar, orange dots mark manual dates and blue dots mark catalogue dates."),
+        Item(id: "shared-list-improvements", systemImage: "person.2",
+             title: "More from shared lists",
+             detail: "Find programmes under To watch, Up to date and Completed. Add programmes and manage sharing from the buttons at the top of a list. Shared programme details include notes, artwork and streaming availability for your region. Open available IMDb links from programme and episode details."),
+        Item(id: "viewing-layout-improvements", systemImage: "rectangle.split.2x1",
+             title: "Easier to see what’s next",
+             detail: "Keep your viewing summary and selected date details in view while browsing. WatchMate adapts its layout to the space available, including on iPhone Duo.")
     ]
 
     static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -40,7 +34,7 @@ struct WhatsNewView: View {
     let version: String
     var items: [Item] = Self.defaultItems
     var navigationTitle: LocalizedStringResource = "What’s New"
-    var introduction: LocalizedStringResource = "Your calendar can now include the shows, seasons and movies you hear about before their dates reach Trakt."
+    var introduction: LocalizedStringResource = "Discover manual entries and improvements to shared lists and browsing your programmes."
     var footerText: LocalizedStringResource = "Thanks for using WatchMate!"
     var dismissButtonTitle: LocalizedStringResource = "Continue"
     let onDismiss: () -> Void
