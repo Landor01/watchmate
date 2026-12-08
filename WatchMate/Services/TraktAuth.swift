@@ -95,7 +95,7 @@ final class TraktAuth: NSObject, ASWebAuthenticationPresentationContextProviding
         return try await task.value
     }
     private func exchange(_ body: [String: String]) async throws -> OAuthTokens {
-        var request = URLRequest(url: URL(string: "https://api.trakt.tv/oauth/token")!)
+        var request = URLRequest(url: URL(string: "https://auth.trakt.tv/oauth/token")!)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
