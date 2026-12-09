@@ -23,6 +23,7 @@ struct ManualProgramme: Codable, Identifiable, Equatable {
     var episodes: [ManualRelease] = []
     var deleted = false
     var handledSharedRemovals: [UUID]?
+    var convertedToTrakt: Bool?
 
     /// Older shared copies received a new programme ID but kept their release IDs.
     func representsSameProgramme(as other: ManualProgramme) -> Bool {
@@ -46,6 +47,9 @@ struct ManualProgramme: Codable, Identifiable, Equatable {
         if EpisodeRules.isUpToDate(states, now: now, includeSpecials: includeAll) { return .upToDate }
         return .toWatch
     }
+
+    /// Linked movies remain in the library, but no longer need manual matching review.
+    var isTrackedMovie: Bool { kind == .movie && traktID != nil }
 
     var hasUnmatchedReleases: Bool { episodes.contains { $0.traktID == nil } }
 

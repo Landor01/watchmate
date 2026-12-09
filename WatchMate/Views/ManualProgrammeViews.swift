@@ -219,7 +219,7 @@ struct ManualEntriesView: View {
     @State private var adding = false
 
     var body: some View {
-        let locations = store.manualLocations
+        let locations = store.manualReviewLocations
         ThemedList {
             Section {
                 ManualFeatureHeader(title: "Review manual entries",
@@ -230,7 +230,6 @@ struct ManualEntriesView: View {
                 }
                 .buttonStyle(WatchActionButtonStyle())
                 .disabled(store.manualLibrary.checking || (!store.connected && !store.settings.demoMode))
-                if store.manualLibrary.checking { ProgressView("Checking entries…") }
                 if let error = store.manualLibrary.loadError { Text(error).foregroundStyle(.red) }
             }
             if locations.isEmpty {
@@ -246,6 +245,16 @@ struct ManualEntriesView: View {
                 }
                 .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                 .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
+            }
+        }
+        .disabled(store.manualLibrary.checking)
+        .accessibilityHidden(store.manualLibrary.checking)
+        .overlay {
+            if store.manualLibrary.checking {
+                ProgressView("Checking entries…")
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityAddTraits(.isModal)
             }
         }
         .navigationTitle("Review manual entries")
@@ -274,6 +283,12 @@ struct ManualProgrammeDetailView: View {
             if let entry {
                 Section {
                     ManualProgrammeSummary(entry: entry)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .listRowInsets(EdgeInsets())
+                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 16 }
+                        .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] - 16 }
                     if let imdbURL {
                         Link(destination: imdbURL) {
                             Label(entry.kind == .movie ? "View movie on IMDb" : "View show on IMDb",
@@ -290,7 +305,7 @@ struct ManualProgrammeDetailView: View {
                     Button("Check Trakt now", systemImage: "arrow.clockwise") {
                         run {
                             let checked = try await store.checkManual(entry)
-                            try await store.saveManual(checked, listID: listID, expectedRevision: entry.revision)
+                            try await store.finishManualCheck(checked, original: entry, listID: listID)
                         }
                     }
                     if let checked = entry.lastChecked { Text("Last checked \(checked.formatted())").font(.caption) }
@@ -321,7 +336,7 @@ struct ManualProgrammeDetailView: View {
                     }
                 }
                 Section {
-                    Button("Remove manual entry", role: .destructive) { removing = true }
+                    Button(entry.isTrackedMovie ? "Remove movie" : "Remove manual entry", role: .destructive) { removing = true }
                 }
             }
             if let message { Text(message).foregroundStyle(Color.readableSecondary) }
@@ -338,7 +353,7 @@ struct ManualProgrammeDetailView: View {
         .sheet(isPresented: $searching) {
             if let entry { NavigationStack { ManualMatchView(entry: entry, listID: listID) } }
         }
-        .confirmationDialog(listID == nil ? "Remove this entry and its manual schedule?" : "Remove this entry from the shared list?", isPresented: $removing, titleVisibility: .visible) {
+        .confirmationDialog(listID != nil ? "Remove this entry from the shared list?" : (entry?.isTrackedMovie == true ? "Remove this movie?" : "Remove this entry and its manual schedule?"), isPresented: $removing, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 guard var entry else { return }
                 entry.deleted = true
@@ -458,7 +473,13 @@ struct ManualMatchView: View {
         ThemedList {
             Section {
                 ManualProgrammeRow(entry: entry)
-                Text("Choose the correct title and year. Your dates and watched progress stay with this entry.")
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .listRowInsets(EdgeInsets())
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 16 }
+                    .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] - 16 }
+                Text(entry.kind == .show ? "Choose the correct title and year. The Trakt show replaces this manual entry." : "Choose the correct title and year. Your dates and watched progress stay with this entry.")
                     .font(.subheadline).foregroundStyle(Color.readableSecondary)
             }
             if working { ProgressView("Checking Trakt…") }
@@ -505,7 +526,11 @@ struct ManualMatchView: View {
                     }
                 }
             }
-        } message: { Text("Check the title and year carefully. Your manual schedule will be matched by season and episode number.") }
+        } message: {
+            Text(entry.kind == .show
+                 ? "Check the title and year carefully. The manual entry and its dates will be removed. Watched episodes that match Trakt can be transferred; existing shared show progress is kept."
+                 : "Check the title and year carefully. Your manual schedule will be matched by season and episode number.")
+        }
     }
 }
 

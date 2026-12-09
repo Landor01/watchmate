@@ -824,6 +824,25 @@ final class AppStore {
         episode.isSkipped.toggle()
         do { try context.save(); await reschedule() } catch { errorMessage = error.localizedDescription }
     }
+    func followManualMatch(_ source: RemoteShow, session: UUID) async throws {
+        try validateManualSession(session)
+        if settings.demoMode {
+            if let existing = try show(id: source.id) { existing.isFollowing = true }
+            else { context.insert(Show(traktID: source.id, tmdbID: source.ids.tmdb, title: source.title, imdbID: source.ids.imdb)) }
+        } else {
+            try await sharedShows.retainHistory(for: [source.id])
+            try validateManualSession(session)
+            try await viewing.follow(source)
+            try validateManualSession(session)
+            if let existing = try show(id: source.id) { existing.isFollowing = true }
+            else { context.insert(Show(traktID: source.id, tmdbID: source.ids.tmdb, title: source.title, imdbID: source.ids.imdb)) }
+        }
+        settings.hiddenShowIDs.remove(source.id)
+        sharedShows.showInMyShows(source.id)
+        try context.save()
+        queueCloudChanges()
+    }
+
     func follow(_ source: RemoteShow) async {
         guard !busy else { return }
         busy = true

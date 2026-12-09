@@ -10,15 +10,12 @@ struct WhatsNewView: View {
 
     // Release highlights. Give each feature a unique, stable ID when updating future releases.
     static let defaultItems: [Item] = [
-        Item(id: "manual-entries", systemImage: "calendar.badge.clock",
-             title: "Your dates, alongside your shows",
-             detail: "Add manual entries for shows and movies, set your own release dates and track watched progress. They appear under To watch, Up to date or Completed in My Shows and shared lists. Review and match them with Trakt when details become available. In the calendar, orange dots mark manual dates and blue dots mark catalogue dates."),
-        Item(id: "shared-list-improvements", systemImage: "person.2",
-             title: "More from shared lists",
-             detail: "Find programmes under To watch, Up to date and Completed. Add programmes and manage sharing from the buttons at the top of a list. Shared programme details include notes, artwork and streaming availability for your region. Open available IMDb links from programme and episode details."),
-        Item(id: "viewing-layout-improvements", systemImage: "rectangle.split.2x1",
-             title: "Easier to see what’s next",
-             detail: "Keep your viewing summary and selected date details in view while browsing. WatchMate adapts its layout to the space available, including on iPhone Duo.")
+        Item(id: "trakt-sign-in-update", systemImage: "person.crop.circle.badge.checkmark",
+             title: "Staying connected to Trakt",
+             detail: "WatchMate is ready for changes to Trakt sign-in, so you can continue connecting your account."),
+        Item(id: "manual-show-trakt-match", systemImage: "arrow.triangle.merge",
+             title: "Match manual shows to Trakt",
+             detail: "Matching a manual show replaces its placeholder with the Trakt show in My Shows or your shared list. Linked movies stay in your library and leave the manual review list.")
     ]
 
     static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -34,7 +31,7 @@ struct WhatsNewView: View {
     let version: String
     var items: [Item] = Self.defaultItems
     var navigationTitle: LocalizedStringResource = "What’s New"
-    var introduction: LocalizedStringResource = "Discover manual entries and improvements to shared lists and browsing your programmes."
+    var introduction: LocalizedStringResource = "See what’s new in WatchMate."
     var footerText: LocalizedStringResource = "Thanks for using WatchMate!"
     var dismissButtonTitle: LocalizedStringResource = "Continue"
     let onDismiss: () -> Void

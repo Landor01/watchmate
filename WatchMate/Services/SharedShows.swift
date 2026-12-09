@@ -679,10 +679,11 @@ final class SharedShows {
     }
 
     func showInMyShows(_ showID: Int, visible: Bool = true) {
-        guard let accountID else { return }
         if visible { personalShowIDs.insert(showID) }
         else { personalShowIDs.remove(showID) }
-        UserDefaults.standard.set(Array(personalShowIDs), forKey: "sharedPersonalShows:" + accountID)
+        if let accountID {
+            UserDefaults.standard.set(Array(personalShowIDs), forKey: "sharedPersonalShows:" + accountID)
+        }
     }
 
     /// Save the destination first: a failed copy must never remove the source.
@@ -707,6 +708,18 @@ final class SharedShows {
     }
 
     func add(_ programme: SharedProgramme, to list: HouseholdList, failIfExists: Bool = false) async throws {
+        if isDemo || PreviewEnvironment.isRunning {
+            guard let index = lists.firstIndex(where: { $0.id == list.id }) else { throw CancellationError() }
+            let current = lists[index]
+            if current.programmes.contains(where: { $0.id == programme.id }) {
+                if failIfExists { throw APIError.message("This programme is already in the destination list.") }
+                return
+            }
+            lists[index] = HouseholdList(zoneID: current.zoneID, name: current.name, shared: current.shared,
+                                         programmes: current.programmes + [programme], photoData: current.photoData,
+                                         manualProgrammes: current.manualProgrammes)
+            return
+        }
         let session = generation
         let id = CKRecord.ID(recordName: "show-\(programme.id)", zoneID: list.zoneID)
         let database = database(for: list)

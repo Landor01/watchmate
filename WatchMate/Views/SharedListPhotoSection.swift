@@ -78,7 +78,6 @@ struct SharedListPhotoSection: View {
                 VStack(spacing: 12) {
                     SharedListPhotoEditor(list: list)
                     Divider()
-                        .padding(.horizontal, -16)
                     SharedListSummaryView(list: list)
                 }
                 .frame(maxWidth: .infinity)

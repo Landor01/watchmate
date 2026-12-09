@@ -33,6 +33,32 @@ struct RefreshPolicyTests {
         }
     }
 
+    @Test func linkedMoviesLeaveReviewButRemainInTheirLibraries() async throws {
+        try await withStore { store, _, _ in
+            store.manualLibrary.activate(scope: "demo")
+            store.sharedShows.prepareDemo(shows: [])
+            let list = try #require(store.sharedShows.lists.first)
+            var personal = ManualProgramme(title: "Personal movie", kind: .movie)
+            personal.episodes = [ManualRelease(season: 0, number: 1, title: "Movie release", manualDay: "2027-01-01")]
+            try store.manualLibrary.save(personal)
+            var shared = ManualProgramme(title: "Shared movie", kind: .movie)
+            shared.episodes = [ManualRelease(season: 0, number: 1, title: "Movie release", manualDay: "2027-02-01")]
+            try await store.saveManual(shared, listID: list.id)
+            #expect(store.manualReviewLocations.contains { $0.programme.id == personal.id })
+            #expect(store.manualReviewLocations.contains { $0.programme.id == shared.id })
+
+            personal.traktID = 101
+            try await store.saveManual(personal, listID: nil, expectedRevision: personal.revision)
+            shared = try #require(store.manualProgramme(id: shared.id, listID: list.id))
+            shared.traktID = 102
+            try await store.saveManual(shared, listID: list.id, expectedRevision: shared.revision)
+
+            #expect(!store.manualReviewLocations.contains { $0.programme.id == personal.id || $0.programme.id == shared.id })
+            #expect(store.personalManualEntries.first { $0.id == personal.id }?.episodes == personal.episodes)
+            #expect(store.manualProgramme(id: shared.id, listID: list.id)?.episodes == shared.episodes)
+        }
+    }
+
     @Test func failedManualMoveKeepsPersonalEntry() async throws {
         try await withStore { store, _, _ in
             store.manualLibrary.activate(scope: "demo")

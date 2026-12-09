@@ -80,7 +80,7 @@ final class ManualLibrary {
     /// Remember each removal even after a personal deletion, so refresh cannot resurrect it.
     func restoreRemoved(_ removed: [ManualProgramme], shared: [ManualProgramme]) throws {
         var next = records
-        for entry in removed where !shared.contains(where: { entry.representsSameProgramme(as: $0) }) {
+        for entry in removed where entry.convertedToTrakt != true && !shared.contains(where: { entry.representsSameProgramme(as: $0) }) {
             let index = next.firstIndex { $0.representsSameProgramme(as: entry) }
             var restored = index.map { next[$0] } ?? entry
             guard !(restored.handledSharedRemovals ?? []).contains(entry.revision) else { continue }
@@ -133,13 +133,13 @@ final class ManualLibrary {
         for location in personal + shared {
             guard !Task.isCancelled, account == session else { return }
             let entry = location.programme
-            guard entry.needsCheck(automatic: automatic) else { continue }
+            guard (automatic || !entry.isTrackedMovie), entry.needsCheck(automatic: automatic) else { continue }
             do {
                 let refreshCatalogue = entry.kind != .show || entry.traktID.map { refreshedShows.insert($0).inserted } != false
                 var checked = try await store.checkManual(entry, refreshCatalogue: refreshCatalogue)
                 guard account == session else { return }
                 checked.lastChecked = Date()
-                try await store.saveManual(checked, listID: location.listID, expectedRevision: entry.revision)
+                try await store.finishManualCheck(checked, original: entry, listID: location.listID)
             } catch is CancellationError {
                 return
             } catch {
@@ -194,6 +194,10 @@ extension AppStore {
     var manualLocations: [ManualLocation] {
         personalManualEntries.map { ManualLocation(programme: $0) }
             + sharedShows.lists.flatMap { list in list.manualProgrammes.map { ManualLocation(programme: $0, listID: list.id) } }
+    }
+
+    var manualReviewLocations: [ManualLocation] {
+        manualLocations.filter { !$0.programme.isTrackedMovie }
     }
 
     func manualProgramme(id: UUID, listID: String?) -> ManualProgramme? {
@@ -282,7 +286,74 @@ extension AppStore {
             linked.posterPath = try? await catalogue.manualPoster(tmdbID: tmdbID, kind: linked.kind)
         }
         try validateManualSession(session)
-        try await saveManual(linked, listID: listID, expectedRevision: entry.revision)
+        try validateManualRevision(entry, listID: listID)
+        guard entry.kind == .show else {
+            try await saveManual(linked, listID: listID, expectedRevision: entry.revision)
+            return
+        }
+        let show = RemoteShow(title: candidate.title, year: candidate.year,
+                              ids: IDs(trakt: candidate.traktID, tmdb: candidate.tmdbID))
+        try await convertLinkedManual(linked, original: entry, show: show, listID: listID, session: session)
+    }
+
+    func finishManualCheck(_ checked: ManualProgramme, original: ManualProgramme, listID: String?) async throws {
+        guard checked.kind == .show, let traktID = checked.traktID else {
+            try await saveManual(checked, listID: listID, expectedRevision: original.revision)
+            return
+        }
+        let show = RemoteShow(title: checked.title, year: checked.year,
+                              ids: IDs(trakt: traktID, tmdb: checked.tmdbID))
+        try await convertLinkedManual(checked, original: original, show: show,
+                                      listID: listID, session: manualLibrary.session)
+    }
+
+    private func convertLinkedManual(_ linked: ManualProgramme, original entry: ManualProgramme,
+                                     show: RemoteShow, listID: String?, session: UUID) async throws {
+        try validateManualSession(session)
+        try validateManualRevision(entry, listID: listID)
+        if let listID {
+            guard let list = sharedShows.lists.first(where: { $0.id == listID }) else {
+                throw APIError.message("This shared list is no longer available.")
+            }
+            if !list.programmes.contains(where: { $0.id == show.id }) {
+                let episodes = linked.episodes.compactMap { release -> SharedEpisode? in
+                    guard let id = release.traktID, let watchedAt = release.watchedAt else { return nil }
+                    return SharedEpisode(id: id, season: release.season, number: release.number, watchedAt: watchedAt)
+                }
+                var programme = SharedProgramme(show: show, addedBy: settings.traktAccountID ?? "", episodes: episodes)
+                programme.notes = linked.notes.isEmpty ? nil : linked.notes
+                try await sharedShows.add(programme, to: list)
+            }
+            try validateManualSession(session)
+            sharedShows.showInMyShows(show.id, visible: false)
+        } else {
+            if !settings.demoMode {
+                let service = TraktService(auth: auth)
+                for release in linked.episodes where release.watchedAt != nil && !release.historySynced {
+                    guard let id = release.traktID, let watchedAt = release.watchedAt else { continue }
+                    try await service.writeManualHistory(id: id, kind: .show, watchedAt: watchedAt) {
+                        try self.validateManualSession(session)
+                        try self.validateManualRevision(entry, listID: nil)
+                    }
+                }
+            }
+            if !sharedShows.showIDs.contains(show.id) {
+                try await followManualMatch(show, session: session)
+            }
+        }
+        try validateManualSession(session)
+        try validateManualRevision(entry, listID: listID)
+        var removed = linked
+        removed.deleted = true
+        removed.convertedToTrakt = true
+        try await saveManual(removed, listID: listID, expectedRevision: entry.revision)
+        if listID != nil, var personal = manualLibrary.entries.first(where: { $0.representsSameProgramme(as: entry) }) {
+            personal.deleted = true
+            personal.convertedToTrakt = true
+            try await saveManual(personal, listID: nil, expectedRevision: personal.revision)
+        }
+        if listID == nil { await refresh(showIDs: [show.id]) }
+        else { await reschedule() }
     }
 
     func setManualWatched(_ entry: ManualProgramme, releaseID: UUID, watched: Bool, listID: String?) async throws {
