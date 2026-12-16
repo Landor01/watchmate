@@ -168,7 +168,7 @@ struct RefreshPolicyTests {
     }
 
     private func withStore(_ operation: (AppStore, ModelContainer, RefreshViewingService) async throws -> Void) async throws {
-        let keys = ["demoMode", "traktAccountID", "historyRevision", "hidden", "lastSync", "sharedShowsUpdateTraktHistory"]
+        let keys = ["demoMode", "traktAccountID", "historyRevision", "hidden", "lastSync", "lastTraktHistorySync", "sharedShowsUpdateTraktHistory"]
         let defaults = UserDefaults.standard
         let saved = keys.map { defaults.object(forKey: $0) }
         defer { for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) } }
@@ -176,6 +176,7 @@ struct RefreshPolicyTests {
         settings.demoMode = false
         settings.traktAccountID = nil
         settings.hiddenShowIDs = []
+        settings.lastSync = nil
         settings.sharedShowsUpdateTraktHistory = false
         let container = try ModelContainer(for: Show.self, Episode.self,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
@@ -253,6 +254,8 @@ struct RefreshPolicyTests {
             service.onHistory = { #expect(!store.busy) }
             await store.refreshInBackground(now: now, synchronizeCloud: false)
             await store.refreshInBackground(now: now.addingTimeInterval(60), synchronizeCloud: false)
+            #expect(store.settings.lastTraktHistorySync == now)
+            #expect(store.settings.lastSync == nil)
             #expect(service.historyReads == 1)
             #expect(service.watchlistReads == 0)
             #expect(service.catalogueIDs.isEmpty)
@@ -284,6 +287,7 @@ struct RefreshPolicyTests {
                 store.busy = false
             }
             await store.refreshInBackground(synchronizeCloud: false)
+            #expect(store.settings.lastTraktHistorySync == nil)
             #expect(show.episodes.first?.watchedAt == nil)
             #expect(service.catalogueIDs.isEmpty)
         }
@@ -314,6 +318,18 @@ struct RefreshPolicyTests {
         }
     }
 
+    @Test func fullRefreshRecordsBothDatesAndPreservesThemOnFailure() async throws {
+        try await withStore { store, _, service in
+            await store.refresh(syncCloudFirst: false)
+            let date = try #require(store.settings.lastSync)
+            #expect(Settings().lastTraktHistorySync == date)
+            service.historyUnavailable = true
+            await store.refreshInBackground(synchronizeCloud: false)
+            #expect(store.settings.lastTraktHistorySync == date)
+            #expect(store.settings.lastSync == date)
+        }
+    }
+
     @Test func accountChangeDiscardsShowResponse() async throws {
         try await withStore { store, container, service in
             let show = try addShow(7, to: container, date: nil)
@@ -333,6 +349,7 @@ private final class RefreshViewingService: ViewingService {
         RemoteEpisode(season: 1, number: 1, title: "Episode", ids: IDs(trakt: 42, tmdb: nil),
                       overview: nil, firstAired: nil, runtime: nil)
     }
+    var historyUnavailable = false
     var historyReads = 0
     var watchlistReads = 0
     var catalogueIDs: [Int] = []
@@ -341,6 +358,7 @@ private final class RefreshViewingService: ViewingService {
     func accountID() async throws -> String { "test" }
     func watchedShows() async throws -> [WatchedShow] {
         historyReads += 1
+        if historyUnavailable { throw URLError(.notConnectedToInternet) }
         onHistory?()
         return [WatchedShow(show: RemoteShow(title: "Show 7", year: nil, ids: IDs(trakt: 7, tmdb: nil)),
                             seasons: [WatchedSeason(number: 1, episodes: [WatchedEpisode(number: 1, lastWatchedAt: "2026-01-01T12:00:00Z")])])]

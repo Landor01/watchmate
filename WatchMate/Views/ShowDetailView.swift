@@ -8,6 +8,7 @@ struct ShowDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var seasonPosters: [Int: String] = [:]
     @State private var selectedEpisode: Episode?
+    @State private var seasonSetup: SeasonSetup?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var completedSeasonsExpanded = false
     @State private var completionMessage: String?
@@ -55,6 +56,16 @@ struct ShowDetailView: View {
                 }
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
+                if show.isFollowing, let setup = SeasonSetup(show: show) {
+                    Button {
+                        seasonSetup = setup
+                    } label: {
+                        Label("Update Previous Seasons", systemImage: "checklist")
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                    }
+                    .buttonStyle(WatchActionButtonStyle())
+                    .disabled(store.busy)
+                }
                 if !show.overview.isEmpty { Text(show.overview).font(.subheadline) }
                 if let imdbURL = show.imdbURL ?? resolvedIMDbURL {
                     Link(destination: imdbURL) {
@@ -122,6 +133,9 @@ struct ShowDetailView: View {
                     .font(.caption).foregroundStyle(Color.readableSecondary)
             }
         }.navigationTitle(show.title).navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $seasonSetup) { setup in
+                PreviousSeasonsView(setup: setup)
+            }
             .navigationDestination(item: $selectedEpisode) { episode in
                 EpisodeDetailView(episode: episode)
             }

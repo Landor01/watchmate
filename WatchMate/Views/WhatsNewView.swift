@@ -10,12 +10,12 @@ struct WhatsNewView: View {
 
     // Release highlights. Give each feature a unique, stable ID when updating future releases.
     static let defaultItems: [Item] = [
-        Item(id: "trakt-sign-in-update", systemImage: "person.crop.circle.badge.checkmark",
-             title: "Staying connected to Trakt",
-             detail: "WatchMate is ready for changes to Trakt sign-in, so you can continue connecting your account."),
-        Item(id: "manual-show-trakt-match", systemImage: "arrow.triangle.merge",
-             title: "Match manual shows to Trakt",
-             detail: "Matching a manual show replaces its placeholder with the Trakt show in My Shows or your shared list. Linked movies stay in your library and leave the manual review list.")
+        Item(id: "choose-starting-season", systemImage: "play.circle",
+             title: "Choose where to start",
+             detail: "When you add a show, choose the season you’re starting from. You can mark earlier seasons and specials as watched, skip them or leave your progress unchanged."),
+        Item(id: "update-previous-seasons", systemImage: "checklist",
+             title: "Catch up later",
+             detail: "Open a show in My Shows and tap Update Previous Seasons to mark or skip earlier episodes and specials in one go.")
     ]
 
     static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""

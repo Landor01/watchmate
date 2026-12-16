@@ -37,8 +37,11 @@ struct SettingsView: View {
                 if let date = store.cloud.lastSync {
                     LabeledContent("Last iCloud sync") { Text(date, style: .relative) }
                 }
+                if let date = settings.lastTraktHistorySync {
+                    LabeledContent("Last Trakt history sync") { Text(date, style: .relative) }
+                }
                 if let date = settings.lastSync {
-                    LabeledContent("Last Trakt sync") { Text(date, style: .relative) }
+                    LabeledContent("Last full library refresh") { Text(date, style: .relative) }
                 }
                 SelectionNavigationLink("Help") {
                     HelpView()

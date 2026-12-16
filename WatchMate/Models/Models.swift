@@ -134,6 +134,15 @@ enum EpisodeRules {
     }
 }
 
+extension Show {
+    func previousUnwatchedEpisodes(before season: Int, includeSpecials: Bool = false) -> [Episode] {
+        episodes.filter {
+            $0.season >= (includeSpecials ? 0 : 1) && $0.season < season
+                && $0.watchedAt == nil && !$0.isScheduledInFuture
+        }
+    }
+}
+
 extension Episode {
     var isScheduledInFuture: Bool {
         firstAired.map { !AirDates.hasAired($0) } ?? false

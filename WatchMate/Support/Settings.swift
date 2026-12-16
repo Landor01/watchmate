@@ -127,7 +127,17 @@ final class Settings {
     var selectedProviders: Set<Int> { didSet { UserDefaults.standard.set(Array(selectedProviders), forKey: "providers"); onPreferencesChanged?() } }
     var demoMode: Bool { didSet { UserDefaults.standard.set(demoMode, forKey: "demoMode") } }
     var hiddenShowIDs: Set<Int> { didSet { UserDefaults.standard.set(Array(hiddenShowIDs), forKey: "hidden") } }
-    var lastSync: Date? { didSet { UserDefaults.standard.set(lastSync, forKey: "lastSync") } }
+    var lastTraktHistorySync: Date? {
+        didSet { UserDefaults.standard.set(lastTraktHistorySync, forKey: "lastTraktHistorySync") }
+    }
+
+    // A full library refresh includes history. Account resets clear both dates.
+    var lastSync: Date? {
+        didSet {
+            UserDefaults.standard.set(lastSync, forKey: "lastSync")
+            lastTraktHistorySync = lastSync
+        }
+    }
     init() {
         let defaults = UserDefaults.standard
         traktAccountID = defaults.string(forKey: "traktAccountID")
@@ -138,6 +148,7 @@ final class Settings {
         demoMode = defaults.object(forKey: "demoMode") as? Bool ?? true
         hiddenShowIDs = Set(defaults.array(forKey: "hidden") as? [Int] ?? [])
         lastSync = defaults.object(forKey: "lastSync") as? Date
+        lastTraktHistorySync = defaults.object(forKey: "lastTraktHistorySync") as? Date ?? lastSync
     }
 }
 

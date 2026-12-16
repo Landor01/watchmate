@@ -2,6 +2,16 @@ import SwiftUI
 import SwiftData
 
 struct SearchView: View {
+    @State private var seasonSetup: SeasonSetup?
+
+    private func add(_ show: RemoteShow) {
+        Task {
+            if let saved = await store.follow(show) {
+                seasonSetup = SeasonSetup(show: saved)
+            }
+        }
+    }
+
     @Environment(AppStore.self) private var store
     @Query(filter: #Predicate<Show> { $0.isFollowing }) private var followedShows: [Show]
     @State private var query = ""
@@ -19,109 +29,115 @@ struct SearchView: View {
     var body: some View {
         let addedShowIDs = Set(followedShows.map(\.traktID)).subtracting(store.settings.hiddenShowIDs)
         ThemedList {
-            if store.settings.demoMode {
-                ContentUnavailableView("Connect to discover shows", systemImage: "magnifyingglass", description: Text("Search uses Trakt. Connect your account in Settings to find TV shows and movies."))
-            } else if !store.connected {
-                ContentUnavailableView("Connect Trakt first", systemImage: "person.crop.circle", description: Text("Open Settings to sign in."))
-            } else if !query.isEmpty {
-                if searching { ProgressView("Searching…").centeredProgressMessage() }
-                if loadingAvailability { ProgressView("Checking streaming availability…").centeredProgressMessage() }
-                if let message { Text(message).foregroundStyle(Color.readableSecondary) }
-                if let artworkMessage { Text(artworkMessage).font(.caption).foregroundStyle(Color.readableSecondary) }
-                if !searching && !loadingAvailability && results.isEmpty && movieResults.isEmpty && query.count >= 2 && message == nil {
-                    Text("No matches found.")
-                    NavigationLink("Add this title as a manual entry") { ManualProgrammeEditor(title: query, kind: kind) }
-                }
-                ForEach(movieResults) { movie in
-                    SelectionNavigationLink {
-                        ManualProgrammeEditor(candidate: movie, kind: .movie)
-                    } label: {
-                        ManualCandidateRow(candidate: movie, kind: .movie)
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    Picker("Type", selection: $kind) {
+                        Text("TV shows").tag(ManualMediaKind.show)
+                        Text("Movies").tag(ManualMediaKind.movie)
                     }
-                }
-                ForEach(results) { show in
-                    SelectionNavigationLink {
-                        if let saved = followedShows.first(where: { $0.traktID == show.id && !store.settings.hiddenShowIDs.contains($0.traktID) }) {
-                            ShowDetailView(show: saved)
-                        } else {
-                            SearchProgrammeDetailView(show: show, details: details[show.id])
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            PosterImageView(posterPath: details[show.id]?.posterPath, width: 40)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(show.title).font(.headline)
-                                if let year = show.year { Text(String(year)).font(.caption).foregroundStyle(Color.readableSecondary) }
-                                ProgrammeAvailabilityView(details: details[show.id])
-                            }
-                            Spacer(minLength: 0)
-                            Button {
-                                Task { await store.follow(show) }
-                            } label: {
-                                if addedShowIDs.contains(show.id) {
-                                    Label("Added", systemImage: "checkmark")
-                                } else {
-                                    Label("Add", systemImage: "plus")
+                    .pickerStyle(.segmented)
+
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(Color.readableSecondary)
+                            .accessibilityHidden(true)
+                        TextField("Search shows or movies", text: $query)
+                            .focused($isSearchFocused)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.search)
+                        if !query.isEmpty {
+                            Button("Clear search", systemImage: "xmark.circle.fill") {
+                                query = ""
                                 }
+                            .buttonStyle(.plain)
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(Color.readableSecondary)
+                        }
+                    }
+                    .padding(12)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 12))
+
+                    if query.isEmpty && store.connected && !store.settings.demoMode {
+                        Text("Search by title to find your next watch.")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.readableSecondary)
+                    }
+
+                    NavigationLink {
+                        ManualProgrammeEditor(title: query, kind: kind)
+                    } label: {
+                        Text("Add manual entry")
+                            .foregroundStyle(.tint)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44, alignment: .leading)
+                }
+            }
+
+            Section {
+                if store.settings.demoMode {
+                    ContentUnavailableView("Connect to discover shows", systemImage: "magnifyingglass", description: Text("Search uses Trakt. Connect your account in Settings to find TV shows and movies."))
+                } else if !store.connected {
+                    ContentUnavailableView("Connect Trakt first", systemImage: "person.crop.circle", description: Text("Open Settings to sign in."))
+                } else if !query.isEmpty {
+                    if searching { ProgressView("Searching…").centeredProgressMessage() }
+                    if loadingAvailability { ProgressView("Checking streaming availability…").centeredProgressMessage() }
+                    if let message { Text(message).foregroundStyle(Color.readableSecondary) }
+                    if let artworkMessage { Text(artworkMessage).font(.caption).foregroundStyle(Color.readableSecondary) }
+                    if !searching && !loadingAvailability && results.isEmpty && movieResults.isEmpty && query.count >= 2 && message == nil {
+                        Text("No matches found.")
+                        NavigationLink("Add this title as a manual entry") { ManualProgrammeEditor(title: query, kind: kind) }
+                    }
+                    ForEach(movieResults) { movie in
+                        SelectionNavigationLink {
+                            ManualProgrammeEditor(candidate: movie, kind: .movie)
+                        } label: {
+                            ManualCandidateRow(candidate: movie, kind: .movie)
+                        }
+                    }
+                    ForEach(results) { show in
+                        SelectionNavigationLink {
+                            if let saved = followedShows.first(where: { $0.traktID == show.id && !store.settings.hiddenShowIDs.contains($0.traktID) }) {
+                                ShowDetailView(show: saved)
+                            } else {
+                                SearchProgrammeDetailView(show: show, details: details[show.id], add: add)
                             }
-                            .buttonStyle(WatchActionButtonStyle(isSecondary: addedShowIDs.contains(show.id)))
-                            .disabled(store.busy || addedShowIDs.contains(show.id))
+                        } label: {
+                            HStack(spacing: 12) {
+                                PosterImageView(posterPath: details[show.id]?.posterPath, width: 40)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(show.title).font(.headline)
+                                    if let year = show.year { Text(String(year)).font(.caption).foregroundStyle(Color.readableSecondary) }
+                                    ProgrammeAvailabilityView(details: details[show.id])
+                                }
+                                Spacer(minLength: 0)
+                                Button {
+                                    add(show)
+                                } label: {
+                                    if addedShowIDs.contains(show.id) {
+                                        Label("Added", systemImage: "checkmark")
+                                    } else {
+                                        Label("Add", systemImage: "plus")
+                                    }
+                                }
+                                .font(.caption)
+                                .buttonStyle(WatchActionButtonStyle(isSecondary: addedShowIDs.contains(show.id)))
+                                .disabled(store.busy || addedShowIDs.contains(show.id))
+                            }
                         }
+                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+                        .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
                     }
-                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-                    .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
                 }
             }
         }
+        .scrollDismissesKeyboard(.immediately)
         .navigationTitle("Search")
-        .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                Picker("Type", selection: $kind) {
-                    Text("TV shows").tag(ManualMediaKind.show)
-                    Text("Movies").tag(ManualMediaKind.movie)
-                }
-                .pickerStyle(.segmented)
-
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(Color.readableSecondary)
-                        .accessibilityHidden(true)
-                    TextField("Search shows or movies", text: $query)
-                        .focused($isSearchFocused)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.search)
-                    if !query.isEmpty {
-                        Button("Clear search", systemImage: "xmark.circle.fill") {
-                            query = ""
-                            isSearchFocused = true
-                        }
-                        .labelStyle(.iconOnly)
-                        .foregroundStyle(Color.readableSecondary)
-                    }
-                }
-                .padding(12)
-                .background(.background, in: RoundedRectangle(cornerRadius: 12))
-
-                if query.isEmpty && store.connected && !store.settings.demoMode {
-                    Text("Search by title to find your next watch.")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.readableSecondary)
-                }
-
-                NavigationLink {
-                    ManualProgrammeEditor(title: query, kind: kind)
-                } label: {
-                    Text("Add manual entry")
-                        .foregroundStyle(.tint)
-                }
-                .frame(minHeight: 44, alignment: .leading)
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 12)
-            .background(.bar)
+        .sheet(item: $seasonSetup) { setup in
+            PreviousSeasonsView(setup: setup, justAdded: true)
         }
+        .navigationBarTitleDisplayMode(.inline)
         .task {
             guard !hasFocusedSearch else { return }
             hasFocusedSearch = true
@@ -191,6 +207,119 @@ struct ProgrammeAvailabilityView: View {
     }
 }
 
+struct SeasonSetup: Identifiable {
+    let show: Show
+    let seasons: [Int]
+    let latest: Int
+    var id: Int { show.traktID }
+
+    #if DEBUG
+    init(previewShow: Show) {
+        show = previewShow
+        seasons = [2, 3]
+        latest = 3
+    }
+    #endif
+
+    init?(show: Show) {
+        let seasons = Set(show.episodes.map(\.season).filter { $0 > 0 }).sorted()
+        guard let latest = seasons.last,
+              let earliest = show.previousUnwatchedEpisodes(before: latest).map(\.season).min() else { return nil }
+        self.show = show
+        self.seasons = seasons.filter { $0 > earliest }
+        self.latest = latest
+    }
+}
+
+struct PreviousSeasonsView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let setup: SeasonSetup
+    @State private var season: Int
+
+    let justAdded: Bool
+
+    init(setup: SeasonSetup, justAdded: Bool = false) {
+        self.justAdded = justAdded
+        self.setup = setup
+        _season = State(initialValue: setup.latest)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ThemedForm {
+                Section {
+                    let layout = dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                        : AnyLayout(HStackLayout(spacing: 16))
+                    layout {
+                        PosterView(show: setup.show, width: 80)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(setup.show.title)
+                                .font(.title2.bold())
+                                .accessibilityAddTraits(.isHeader)
+                            if justAdded {
+                                Label("Added to My Shows", systemImage: "checkmark.circle.fill")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.tint)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+
+                    Picker("Start watching from", selection: $season) {
+                        ForEach(setup.seasons, id: \.self) { number in
+                            Text("Season \(number)").tag(number)
+                        }
+                    }
+                }
+
+                Section {
+                    VStack(spacing: 8) {
+                        Button {
+                            apply(watched: true)
+                        } label: {
+                            Label("Mark as Watched", systemImage: "checkmark.circle.fill")
+                                .frame(maxWidth: .infinity, minHeight: 34)
+                        }
+                        .buttonStyle(WatchActionButtonStyle())
+
+                        Button {
+                            apply(watched: false)
+                        } label: {
+                            Label("Skip Previous Seasons", systemImage: "forward.end.fill")
+                                .frame(maxWidth: .infinity, minHeight: 34)
+                        }
+                        .buttonStyle(WatchActionButtonStyle(isSecondary: true))
+                    }
+                    .disabled(store.busy)
+                    .padding(.vertical, 4)
+                } header: {
+                    Text("Unwatched episodes before season \(season)")
+                } footer: {
+                    if store.settings.includeSpecials {
+                        Text("Mark as Watched includes specials. Skipping leaves them unchanged. Future episodes won’t change.")
+                    } else {
+                        Text("Specials and future episodes won’t change.")
+                    }
+                }
+
+                Button("Leave Progress Unchanged") { dismiss() }
+                    .frame(maxWidth: .infinity)
+            }
+            .navigationTitle("Previous Seasons")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func apply(watched: Bool) {
+        dismiss()
+        Task { await store.updatePreviousSeasons(setup.show, before: season, watched: watched) }
+    }
+}
+
 private struct SearchProgrammeDetailView: View {
     @Environment(AppStore.self) private var store
     @Query(filter: #Predicate<Show> { $0.isFollowing }) private var followedShows: [Show]
@@ -200,7 +329,10 @@ private struct SearchProgrammeDetailView: View {
     @State private var loading = false
     @State private var message: String?
 
-    init(show: RemoteShow, details: CatalogueDetails?) {
+    let add: (RemoteShow) -> Void
+
+    init(show: RemoteShow, details: CatalogueDetails?, add: @escaping (RemoteShow) -> Void) {
+        self.add = add
         self.show = show
         _details = State(initialValue: details)
     }
@@ -221,7 +353,7 @@ private struct SearchProgrammeDetailView: View {
                     }
                 }
                 Button {
-                    Task { await store.follow(show) }
+                    add(show)
                 } label: {
                     if added { Label("Added", systemImage: "checkmark") }
                     else { Label("Add to My Shows", systemImage: "plus") }
@@ -267,6 +399,12 @@ private struct SearchProgrammeDetailView: View {
 
 #if DEBUG
 
+#Preview("Previous Seasons") {
+    PreviewHost { data in
+        PreviousSeasonsView(setup: SeasonSetup(previewShow: data.show))
+    }
+}
+
 #Preview("Search") {
     PreviewHost { data in
         NavigationStack { SearchView() }
@@ -281,7 +419,7 @@ private struct SearchProgrammeDetailView: View {
 
 #Preview("Search programme") {
     PreviewHost { data in
-        NavigationStack { SearchProgrammeDetailView(show: data.remoteShow, details: data.details) }
+        NavigationStack { SearchProgrammeDetailView(show: data.remoteShow, details: data.details, add: { _ in }) }
     }
 }
 #endif

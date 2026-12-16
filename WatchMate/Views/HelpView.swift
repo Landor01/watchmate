@@ -79,10 +79,12 @@ private struct HelpProgressSection: View {
                     description: "Mark an episode watched after you finish it. For personal programmes, WatchMate saves this to Trakt when connected. Shared Shows tracks group progress separately. You can undo a watched status from the app if you make a mistake.")
             HelpRow(icon: "forward.end", title: "Skip an Episode",
                     description: "Skip an episode to leave it out of Up Next without marking it watched on Trakt. You can unskip it from the app to put it back.")
+            HelpRow(icon: "checklist", title: "Previous Seasons",
+                    description: "When you add a show with unwatched episodes in earlier seasons, choose the season you want to start watching from. Tap Mark as Watched or Skip Previous Seasons to update earlier episodes. Future episodes stay unchanged. If you close the screen, the show stays in My Shows and your progress stays the same. To decide later, open the show and tap Update Previous Seasons.")
             HelpRow(icon: "rectangle.stack", title: "Catch Up on a Season",
                     description: "Open a programme to browse its seasons. Use the season actions to mark aired episodes watched or skip a whole season. Completed seasons stay tucked away until you open them.")
             HelpRow(icon: "star", title: "Include Specials",
-                    description: "Turn on Include Specials in Settings if you want season-zero episodes included in Up Next, Coming Soon and the Next Episode widget.")
+                    description: "Turn on Include Specials in Settings if you want season-zero episodes included in Up Next, Coming Soon and the Next Episode widget. With this setting on, Mark as Watched in Previous Seasons also marks specials as watched. Skipping previous seasons leaves specials unchanged.")
         }
     }
 }

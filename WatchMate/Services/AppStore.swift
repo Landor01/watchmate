@@ -195,6 +195,7 @@ final class AppStore {
                     applyHistory(history, to: show)
                 }
                 try context.save()
+                settings.lastTraktHistorySync = now
                 publishWidgetSnapshot()
             } catch { /* Keep saved progress when offline; manual refresh reports errors. */ }
         }
@@ -768,11 +769,27 @@ final class AppStore {
         await reschedule()
     }
     func markSeasonWatched(_ show: Show, season: Int) async {
+        let episodes = show.episodes.filter { $0.season == season && !$0.isScheduledInFuture }.sorted { $0.number < $1.number }
+        await markWatched(episodes, in: show)
+    }
+
+    func updatePreviousSeasons(_ show: Show, before season: Int, watched: Bool) async {
+        guard !busy, show.isFollowing else { return }
+        let episodes = show.previousUnwatchedEpisodes(
+            before: season, includeSpecials: watched && settings.includeSpecials
+        )
+        if watched {
+            await markWatched(episodes, in: show)
+        } else {
+            await skipEpisodes(episodes)
+        }
+    }
+
+    private func markWatched(_ episodes: [Episode], in show: Show) async {
         guard !busy else { return }
         busy = true
         seasonUpdateInProgress = true
         seasonUpdateCompleted = 0
-        let episodes = show.episodes.filter { $0.season == season && !$0.isScheduledInFuture }.sorted { $0.number < $1.number }
         seasonUpdateTotal = episodes.count
         let previousStatus = status
         status = "Marking season watched…"
@@ -810,10 +827,14 @@ final class AppStore {
     }
 
     func skipSeason(_ show: Show, season: Int) async {
+        await skipEpisodes(show.episodes.filter { $0.season == season })
+    }
+
+    private func skipEpisodes(_ episodes: [Episode]) async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
-        for episode in show.episodes where episode.season == season {
+        for episode in episodes {
             episode.isSkipped = true
         }
         do { try context.save(); await reschedule() } catch { errorMessage = error.localizedDescription }
@@ -843,8 +864,9 @@ final class AppStore {
         queueCloudChanges()
     }
 
-    func follow(_ source: RemoteShow) async {
-        guard !busy else { return }
+    func follow(_ source: RemoteShow) async -> Show? {
+        guard !busy else { return nil }
+        var added = false
         busy = true
         do {
             try await sharedShows.retainHistory(for: [source.id])
@@ -853,8 +875,12 @@ final class AppStore {
             if let show = try show(id: source.id) { show.isFollowing = true }
             else { context.insert(Show(traktID: source.id, tmdbID: source.ids.tmdb, title: source.title, imdbID: source.ids.imdb)) }
             try context.save()
+            added = true
         } catch { errorMessage = error.localizedDescription }
-        busy = false; await refresh(showIDs: [source.id])
+        busy = false
+        await refresh(showIDs: [source.id])
+        guard added, errorMessage == nil else { return nil }
+        return try? show(id: source.id)
     }
     /// Called only for confirmed removals after checking all current shared memberships.
     /// Receipts prevent a later refresh from undoing an explicit removal from My Shows.
@@ -863,7 +889,8 @@ final class AppStore {
         let key = "sharedRemovalReceipts:" + account
         var receipts = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
         var changed = false
-        for programme in programmes where !sharedShows.showIDs.contains(programme.id) {
+        for programme in programmes where programme.movedToPersonalLibrary != true
+            && !sharedShows.showIDs.contains(programme.id) {
             let receipt = programme.removalID ?? programme.revision
             guard !receipts.contains(receipt),
                   cloudDecode(Bool.self, key: "sharedReturn:" + receipt) != true else { continue }
@@ -909,7 +936,7 @@ final class AppStore {
         }
         settings.hiddenShowIDs.remove(programme.id)
         try context.save()
-        try await sharedShows.remove(programme, from: list)
+        try await sharedShows.remove(programme, from: list, movingToPersonalLibrary: true)
         guard settings.traktAccountID == account else { throw CancellationError() }
         sharedShows.showInMyShows(programme.id)
         await reschedule()

@@ -18,6 +18,7 @@ struct SharedProgramme: Codable, Identifiable {
     var notes: String? = nil
     var revision: String = UUID().uuidString
     var removalID: String? = nil
+    var movedToPersonalLibrary: Bool? = nil
     var discardedBy: Set<String>? = nil
     var id: Int { show.id }
 }
@@ -745,6 +746,7 @@ final class SharedShows {
             restored = try JSONDecoder().decode(SharedProgramme.self, from: data)
         }
         restored.removalID = nil
+        restored.movedToPersonalLibrary = nil
         restored.discardedBy = nil
         record["payload"] = try JSONEncoder().encode(restored) as CKRecordValue
         record["removed"] = 0 as CKRecordValue
@@ -817,7 +819,8 @@ final class SharedShows {
         remember(saved, shared: list.shared, session: session)
     }
 
-    func remove(_ programme: SharedProgramme, from list: HouseholdList) async throws {
+    func remove(_ programme: SharedProgramme, from list: HouseholdList,
+                movingToPersonalLibrary: Bool = false) async throws {
         let session = generation
         let database = database(for: list)
         let id = CKRecord.ID(recordName: "show-\(programme.id)", zoneID: list.zoneID)
@@ -834,6 +837,7 @@ final class SharedShows {
         // A separate removal identifier makes repeated remove/restore cycles distinguishable.
         if (record["removed"] as? Int ?? 0) == 0 {
             current.removalID = UUID().uuidString
+            current.movedToPersonalLibrary = movingToPersonalLibrary ? true : nil
             record["payload"] = try JSONEncoder().encode(current) as CKRecordValue
         }
         record["removed"] = 1 as CKRecordValue
