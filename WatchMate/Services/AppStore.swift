@@ -192,6 +192,9 @@ final class AppStore {
                 guard canApply() else { return }
                 snapshot = history
                 for show in try allShows() {
+                    // Give the main actor time to handle scrolling between shows.
+                    await Task.yield()
+                    guard canApply(), show.modelContext != nil else { return }
                     applyHistory(history, to: show)
                 }
                 try context.save()
@@ -219,10 +222,17 @@ final class AppStore {
             snapshot = try? await viewing.watchedShows()
             guard canApply(), snapshot != nil else { return }
         }
+        var needsReschedule = false
         for show in candidates.prefix(5) {
-            guard canApply() else { return }
+            guard canApply() else { break }
             catalogueAttempts[show.traktID] = now
-            await refreshShow(show, now: now, history: snapshot)
+            if await updateCatalogue(show, now: now, history: snapshot) {
+                needsReschedule = true
+            }
+        }
+        // Cloud snapshots and reminder schedules cover the entire library.
+        if needsReschedule, canApply() {
+            await reschedule(prefetchArtwork: false)
         }
         guard canApply() else { return }
         let localIDs = Set(((try? allShows()) ?? []).map(\.traktID))
@@ -263,9 +273,16 @@ final class AppStore {
     }
 
     func refreshShow(_ show: Show, now: Date = Date(), history: [WatchedShow]? = nil) async {
+        if await updateCatalogue(show, now: now, history: history) {
+            await reschedule(prefetchArtwork: false)
+        }
+    }
+
+    private func updateCatalogue(_ show: Show, now: Date, history: [WatchedShow]?) async -> Bool {
+        var saved = false
         guard !busy, connected, !settings.demoMode, !PreviewEnvironment.isRunning,
               !refreshingShowIDs.contains(show.traktID),
-              RefreshPolicy.isStale(show.catalogueUpdatedAt, interval: 21_600, now: now) else { return }
+              RefreshPolicy.isStale(show.catalogueUpdatedAt, interval: 21_600, now: now) else { return false }
         let id = show.traktID
         refreshingShowIDs.insert(id)
         defer { refreshingShowIDs.remove(id) }
@@ -276,24 +293,25 @@ final class AppStore {
             let snapshot: [WatchedShow]
             if let history { snapshot = history } else { snapshot = try await viewing.watchedShows() }
             try Task.checkCancellation()
-            guard !busy, mutationRevision == revision, settings.traktAccountID == account else { return }
+            guard !busy, mutationRevision == revision, settings.traktAccountID == account else { return false }
             let episodes = try await viewing.episodes(showID: id)
             guard !Task.isCancelled, !busy, mutationRevision == revision,
                   settings.traktAccountID == account, connected, !settings.demoMode,
-                  show.modelContext != nil else { return }
+                  show.modelContext != nil else { return false }
             merge(episodes, into: show)
             applyHistory(snapshot, to: show)
             catalogueRevision += 1
             show.catalogueUpdatedAt = now
             show.episodeIMDbIDsLoaded = true
             try context.save()
+            saved = true
             publishWidgetSnapshot()
             if catalogue.configured, let tmdbID = show.tmdbID,
                RefreshPolicy.isStale(show.metadataUpdatedAt, interval: 86_400, now: now) || show.providerRegion != region || show.seriesStatus == nil {
                 let details = try await catalogue.details(tmdbID: tmdbID, region: region)
                 guard !Task.isCancelled, !busy, mutationRevision == revision,
                       settings.traktAccountID == account, settings.region == region,
-                      show.modelContext != nil else { return }
+                      show.modelContext != nil else { return false }
                 show.overview = details.overview
                 show.posterPath = details.posterPath
                 show.providers = details.providers
@@ -303,8 +321,8 @@ final class AppStore {
                 show.metadataUpdatedAt = now
                 try context.save()
             }
-            await reschedule(prefetchArtwork: false)
-        } catch { /* Opening a show keeps its saved content usable offline. */ }
+        } catch { /* Keep saved episodes even if metadata is unavailable. */ }
+        return saved
     }
 
     private func applyHistory(_ history: [WatchedShow], to show: Show) {

@@ -10,12 +10,9 @@ struct WhatsNewView: View {
 
     // Release highlights. Give each feature a unique, stable ID when updating future releases.
     static let defaultItems: [Item] = [
-        Item(id: "choose-starting-season", systemImage: "play.circle",
-             title: "Choose where to start",
-             detail: "When you add a show, choose the season you’re starting from. You can mark earlier seasons and specials as watched, skip them or leave your progress unchanged."),
-        Item(id: "update-previous-seasons", systemImage: "checklist",
-             title: "Catch up later",
-             detail: "Open a show in My Shows and tap Update Previous Seasons to mark or skip earlier episodes and specials in one go.")
+        Item(id: "smoother-scrolling", systemImage: "arrow.up.arrow.down",
+             title: "Smoother scrolling",
+             detail: "Your lists should scroll more smoothly while WatchMate updates your shows and watch history in the background.")
     ]
 
     static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
